@@ -17,12 +17,11 @@ export const SuperAdminTopNav: React.FC<SuperAdminTopNavProps> = ({
   ...props
 }) => {
   return (
-    <div className={className}>
-      <TopBar
-        onNotifications={onOpenNotifications || onNotifications}
-        {...props}
-      />
-    </div>
+    <TopBar
+      className={className}
+      onNotifications={onOpenNotifications || onNotifications}
+      {...props}
+    />
   );
 };
 

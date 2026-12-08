@@ -516,6 +516,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
 
+      if (normalizeRole(currentUser.role) === 'super_admin') {
+        const superAdminDecks = [
+          'home',
+          'access',
+          'features',
+          'logs',
+          'hub',
+          'faculty',
+          'students',
+          'matrix',
+          'maintenance',
+          'all',
+        ];
+        if (superAdminDecks.includes(targetRoute)) {
+          setActiveTabState('home');
+          return;
+        }
+        if (targetRoute === 'profile') {
+          return;
+        }
+      }
+
       const guard = canAccessRoute(targetRoute, currentUser.role);
       if (!guard.allowed) {
         const target = guard.redirect || 'home';

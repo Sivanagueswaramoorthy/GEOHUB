@@ -140,7 +140,7 @@ export function useSuperAdminState() {
     [setActiveDeck]
   );
 
-  // Listen to hashchange
+  // Listen to hashchange and external deck switch events
   useEffect(() => {
     const handleHashChange = () => {
       const h = window.location.hash.replace('#', '') as DeckKey;
@@ -148,8 +148,18 @@ export function useSuperAdminState() {
         setActiveDeckState(h);
       }
     };
+    const handleDeckChange = (e: Event) => {
+      const deck = (e as CustomEvent<{ deck?: DeckKey }>).detail?.deck;
+      if (deck && VALID_KEYS.includes(deck)) {
+        setActiveDeckState(deck);
+      }
+    };
     window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
+    window.addEventListener('geohub_superadmin_deck_change', handleDeckChange);
+    return () => {
+      window.removeEventListener('hashchange', handleHashChange);
+      window.removeEventListener('geohub_superadmin_deck_change', handleDeckChange);
+    };
   }, []);
 
   // Single source of truth for latency

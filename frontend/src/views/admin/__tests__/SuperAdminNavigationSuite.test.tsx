@@ -6,6 +6,8 @@ import { AppProvider } from '../../../context/AppContext';
 import { SuperAdminTopNav } from '../../../components/navigation/SuperAdminTopNav';
 import { StatStrip } from '../../../components/navigation/StatStrip';
 import { SuperAdminBottomNav } from '../../../components/navigation/SuperAdminBottomNav';
+import { SuperAdminOperationsView } from '../SuperAdminOperationsView';
+import { useApp } from '../../../context/AppContext';
 import { OverviewCounts, OnlineSessionUser } from '../types';
 
 describe('SuperAdmin Mobile Shell & Navigation Suite', () => {
@@ -189,6 +191,96 @@ describe('SuperAdmin Mobile Shell & Navigation Suite', () => {
 
       expect(screen.getByText('Roles')).toBeInTheDocument();
       expect(screen.queryByText('Cockpit')).not.toBeInTheDocument();
+    });
+
+    it('renders 5 modern executive tabs (Home, Access, Features, Logs, Profile) and switches cleanly', () => {
+      const handleSelectDeck = vi.fn();
+      render(<SuperAdminBottomNav activeDeck="home" onSelectDeck={handleSelectDeck} />);
+
+      const buttons = screen.getAllByRole('button');
+      expect(buttons).toHaveLength(5);
+
+      expect(screen.getByText('Home')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
+
+      const tabSequence = [
+        { title: 'Access', id: 'access' },
+        { title: 'Features', id: 'features' },
+        { title: 'Logs', id: 'logs' },
+        { title: 'Profile', id: 'profile' },
+        { title: 'Home', id: 'home' },
+      ];
+
+      tabSequence.forEach(({ title, id }) => {
+        const btn = screen.getByTitle(title);
+        fireEvent.click(btn);
+        expect(handleSelectDeck).toHaveBeenCalledWith(id);
+        expect(window.location.hash).toBe(`#${id}`);
+        expect(screen.getByText(title)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: title })).toHaveAttribute('aria-current', 'page');
+      });
+    });
+
+    it('returns activeTab to home when clicking a SuperAdmin nav item from another route inside AppProvider', () => {
+      const Harness: React.FC = () => {
+        const { activeTab, setActiveTab } = useApp();
+        return (
+          <div>
+            <span data-testid="active-tab">{activeTab}</span>
+            <button type="button" onClick={() => setActiveTab('notifications')}>
+              Go Notifications
+            </button>
+            <SuperAdminBottomNav activeDeck="home" />
+          </div>
+        );
+      };
+
+      render(
+        <AppProvider>
+          <Harness />
+        </AppProvider>
+      );
+
+      fireEvent.click(screen.getByText('Go Notifications'));
+      expect(screen.getByTestId('active-tab').textContent).toBe('notifications');
+
+      fireEvent.click(screen.getByTitle('Access'));
+      expect(screen.getByTestId('active-tab').textContent).toBe('home');
+      expect(window.location.hash).toBe('#access');
+    });
+
+    it('synchronizes SuperAdminBottomNav with SuperAdminOperationsView across all 5 executive tabs', () => {
+      window.location.hash = '#home';
+      render(
+        <AppProvider>
+          <SuperAdminTopNav />
+          <SuperAdminOperationsView forceMode="mobile" />
+          <SuperAdminBottomNav />
+        </AppProvider>
+      );
+
+      // Starts on HomeTab
+      expect(screen.getByText('System Overview & Health')).toBeInTheDocument();
+
+      // Navigate to Access tab
+      fireEvent.click(screen.getByTitle('Access'));
+      expect(screen.getByText('Role Access & Permissions')).toBeInTheDocument();
+
+      // Navigate to Features tab
+      fireEvent.click(screen.getByTitle('Features'));
+      expect(screen.getByText('Add Student or Faculty')).toBeInTheDocument();
+
+      // Navigate to Logs tab
+      fireEvent.click(screen.getByTitle('Logs'));
+      expect(screen.getByText('Directory Filters')).toBeInTheDocument();
+
+      // Navigate to Profile tab
+      fireEvent.click(screen.getByTitle('Profile'));
+      expect(screen.getByText('SuperAdmin Profile & Security')).toBeInTheDocument();
+
+      // Navigate back to Home tab
+      fireEvent.click(screen.getByTitle('Home'));
+      expect(screen.getByText('System Overview & Health')).toBeInTheDocument();
     });
   });
 });

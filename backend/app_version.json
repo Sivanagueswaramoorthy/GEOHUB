@@ -1,12 +1,12 @@
 {
-  "version": "1.6.77",
-  "version_code": 96,
+  "version": "1.6.78",
+  "version_code": 97,
   "apk_filename": "geohub-app.apk",
-  "release_notes": "SuperAdmin SA01/SA101 routing and cockpit home; center-screen popups with blurred backdrop",
+  "release_notes": "SuperAdmin mobile navigation bar (Home, Access, Features, Logs, Profile), sticky TopBar, and tab synchronization",
   "download_url": "https://raw.githubusercontent.com/Sivanagueswaramoorthy/GEOHUB/master/geohub-app.apk",
   "min_supported_version": "1.0.0",
-  "released_at": "2026-11-24",
-  "file_size_bytes": 10953214,
+  "released_at": "2026-12-08",
+  "file_size_bytes": 10954382,
   "file_size_mb": "10.45 MB",
-  "sha256": "EBB10E7BAA3F3196954F2BAC4FC8DA87290B103EBC6A9C9A6CBDFE09E6C7CD6A"
+  "sha256": "F7D13DC26D471A694CF032CA3C3C0526ACDB04A09A071EDCBB91C7B122F04E2D"
 }

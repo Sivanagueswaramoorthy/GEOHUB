@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
 import {
   Home,
   ShieldCheck,
@@ -12,6 +12,7 @@ import {
   Database,
 } from 'lucide-react';
 import { DeckKey } from '../../views/admin/types';
+import { AppContext } from '../../context/AppContext';
 
 export interface SuperAdminBottomNavProps {
   activeDeck?: DeckKey;
@@ -48,6 +49,9 @@ export const SuperAdminBottomNav: React.FC<SuperAdminBottomNavProps> = ({
   className = '',
   forceMode,
 }) => {
+  const appContext = useContext(AppContext);
+  const isPhoneFrame = appContext?.isPhoneFrame ?? false;
+
   const [activeDeck, setActiveDeck] = useState<DeckKey>(() => {
     if (typeof window !== 'undefined' && window.location.hash) {
       const h = window.location.hash.replace('#', '') as DeckKey;
@@ -139,6 +143,9 @@ export const SuperAdminBottomNav: React.FC<SuperAdminBottomNavProps> = ({
 
   const handleTabClick = (deckId: DeckKey) => {
     setActiveDeck(deckId);
+    if (appContext && appContext.activeTab !== 'home') {
+      appContext.setActiveTab('home');
+    }
     if (typeof window !== 'undefined') {
       window.location.hash = '#' + deckId;
       window.dispatchEvent(
@@ -152,11 +159,11 @@ export const SuperAdminBottomNav: React.FC<SuperAdminBottomNavProps> = ({
 
   return (
     <nav
-      className={`fixed z-50 left-1/2 -translate-x-1/2 select-none ${className}`}
+      className={`fixed z-40 left-1/2 -translate-x-1/2 select-none ${className}`}
       style={{
         bottom: 'calc(12px + env(safe-area-inset-bottom, 0px))',
         width: 'calc(100% - 24px)',
-        maxWidth: '430px',
+        maxWidth: isPhoneFrame ? '430px' : '520px',
         height: '64px',
       }}
       aria-label="SuperAdmin Operations Navigation"
@@ -189,7 +196,7 @@ export const SuperAdminBottomNav: React.FC<SuperAdminBottomNavProps> = ({
                   color: '#FFFFFF',
                   boxShadow: '0 2px 8px rgba(22, 56, 50, 0.35)',
                 }}
-                className="min-h-[44px] h-10 px-4 rounded-full flex items-center gap-1.5 transition-all duration-200 cursor-pointer shrink-0 active:scale-95"
+                className="min-h-[44px] h-10 px-4 rounded-full flex items-center gap-1.5 transition-all duration-200 cursor-pointer shrink-0 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#163832]"
               >
                 <Icon size={18} strokeWidth={2.4} />
                 <span className="text-xs font-bold tracking-tight whitespace-nowrap">
@@ -207,7 +214,7 @@ export const SuperAdminBottomNav: React.FC<SuperAdminBottomNavProps> = ({
               title={item.label}
               aria-label={item.label}
               style={{ color: '#235347' }}
-              className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full hover:text-[#051F20] hover:bg-[#DAF1DE] flex items-center justify-center transition-colors cursor-pointer shrink-0 active:scale-95"
+              className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full hover:text-[#051F20] hover:bg-[#DAF1DE] flex items-center justify-center transition-colors cursor-pointer shrink-0 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#163832]"
             >
               <Icon size={20} strokeWidth={1.8} />
             </button>

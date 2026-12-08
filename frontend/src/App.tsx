@@ -47,6 +47,8 @@ import { DesignSystemView } from './views/design/DesignSystemView';
 import { SuperAdminOperationsView } from './views/admin/SuperAdminOperationsView';
 import { ModulePausedNotice } from './components/shared/ModulePausedNotice';
 import { UnderMaintenanceScreen } from './components/shared/UnderMaintenanceScreen';
+import { SuperAdminTopNav } from './components/navigation/SuperAdminTopNav';
+import { SuperAdminBottomNav } from './components/navigation/SuperAdminBottomNav';
 import { apiClient } from './api/client';
 
 import { getRoleNavTabs } from './core/nav';
@@ -163,7 +165,16 @@ const MainAppContent: React.FC = () => {
     return <ChangePasswordView />;
   }
 
-  const isSuperAdmin = currentUser?.role === 'super_admin';
+  const isSuperAdmin = currentUser?.role?.toLowerCase() === 'super_admin';
+  const isSuperAdminStudioScreen =
+    isSuperAdmin &&
+    !isPhoneFrame &&
+    (activeTab === 'home' ||
+      activeTab === 'dashboard' ||
+      activeTab === 'role_governance' ||
+      activeTab === 'role-governance' ||
+      activeTab === 'role_credentials' ||
+      activeTab === 'super_admin_governance');
   const navTabs = getRoleNavTabs(currentUser.role, currentUser.post);
   const primaryTabKeys = [
     'home',
@@ -356,7 +367,11 @@ const MainAppContent: React.FC = () => {
       >
         {/* Top Sticky Header (Hidden on immersive fullscreen QR Scanner, Profile page, and standalone Turnstile QR pass) */}
         {activeTab !== 'scan_qr' && activeTab !== 'profile' && activeTab !== 'my_qr' && (
-          <TopBar />
+          isSuperAdmin ? (
+            <SuperAdminTopNav className={isSuperAdminStudioScreen ? 'lg:hidden' : ''} />
+          ) : (
+            <TopBar />
+          )
         )}
 
         {/* Global Security / Notification Toast (Floating gracefully below TopBar) */}
@@ -382,7 +397,13 @@ const MainAppContent: React.FC = () => {
         </main>
 
         {/* Floating Pill Bottom Nav (role-based tabs, hidden on dedicated full-page audit views and immersive QR scanner) */}
-        {!activeTab.startsWith('audits') && activeTab !== 'scan_qr' && <FloatingNav />}
+        {!activeTab.startsWith('audits') && activeTab !== 'scan_qr' && (
+          isSuperAdmin ? (
+            <SuperAdminBottomNav className={isSuperAdminStudioScreen ? 'lg:hidden' : ''} />
+          ) : (
+            <FloatingNav />
+          )
+        )}
 
         {/* Role Switcher Modal */}
         <RoleSwitcherModal />
