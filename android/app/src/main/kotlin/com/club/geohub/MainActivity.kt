@@ -125,7 +125,7 @@ class AndroidNetworkBridge(private val context: Context, private val webView: We
             for (targetUrl in candidateUrls) {
                 try {
                     Log.d("GeoHubOTA", "Attempting APK download from: $targetUrl")
-                    postProgressToWeb(5, "Connecting to update server...")
+                    postProgressToWeb(1, "Connecting to update server...")
 
                     val url = URL(targetUrl)
                     val connection = (url.openConnection() as HttpURLConnection).apply {
@@ -149,7 +149,7 @@ class AndroidNetworkBridge(private val context: Context, private val webView: We
                         apkFile.delete()
                     }
 
-                    postProgressToWeb(15, "Downloading update package...")
+                    postProgressToWeb(5, "Downloading update package...")
 
                     var input: InputStream? = null
                     var output: FileOutputStream? = null
@@ -160,17 +160,19 @@ class AndroidNetworkBridge(private val context: Context, private val webView: We
                         val buffer = ByteArray(8192)
                         var total: Long = 0
                         var count: Int
-                        var lastReported = 15
+                        var lastReported = 5
 
                         while (input.read(buffer).also { count = it } != -1) {
                             total += count
                             output.write(buffer, 0, count)
-                            if (fileLength > 0) {
-                                val percent = (15 + (total * 80 / fileLength)).toInt().coerceIn(15, 95)
-                                if (percent >= lastReported + 5) {
-                                    lastReported = percent
-                                    postProgressToWeb(percent, "Downloading update: $percent%")
-                                }
+                            val percent = if (fileLength > 0) {
+                                (5 + (total * 90 / fileLength)).toInt().coerceIn(5, 95)
+                            } else {
+                                (5 + (total * 90 / (12L * 1024L * 1024L))).toInt().coerceIn(5, 94)
+                            }
+                            if (percent > lastReported) {
+                                lastReported = percent
+                                postProgressToWeb(percent, "Downloading update package...")
                             }
                         }
                         output.flush()
@@ -217,7 +219,7 @@ class AndroidNetworkBridge(private val context: Context, private val webView: We
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 if (!context.packageManager.canRequestPackageInstalls()) {
-                    postProgressToWeb(90, "Please enable Install Unknown Apps permission in Settings, then tap Install again.")
+                    postProgressToWeb(-1, "Permission required: Please enable Install Unknown Apps in Settings, then tap Retry Update.")
                     val manageIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
                         data = Uri.parse("package:${context.packageName}")
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

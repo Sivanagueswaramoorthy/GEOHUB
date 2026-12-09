@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   DownloadCloud,
   Sparkles,
@@ -7,7 +8,9 @@ import {
   X,
   Loader2,
   CheckCircle2,
+  AlertCircle,
   Zap,
+  Calendar,
 } from 'lucide-react';
 import {
   AppVersionManifest,
@@ -32,50 +35,93 @@ export const UpdateAvailableModal: React.FC<UpdateAvailableModalProps> = ({
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState(0);
   const [statusMessage, setStatusMessage] = useState('Ready to install');
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [downloadCompleted, setDownloadCompleted] = useState(false);
 
   useEffect(() => {
     if (!isOpen) {
       setIsDownloading(false);
       setDownloadProgress(0);
       setStatusMessage('Ready to install');
+      setDownloadError(null);
+      setDownloadCompleted(false);
       return;
     }
 
     const unsubscribe = onApkDownloadProgress((progress, message) => {
-      setDownloadProgress(progress);
-      setStatusMessage(message);
-      if (progress === 100 || progress < 0) {
+      if (progress < 0) {
         setIsDownloading(false);
+        setDownloadProgress(0);
+        setDownloadCompleted(false);
+        setDownloadError(
+          message || 'Update download failed. Please check your connection and try again.'
+        );
+        setStatusMessage(message || 'Download failed');
+        return;
+      }
+
+      const clamped = Math.min(100, Math.max(1, Math.round(progress)));
+      setDownloadError(null);
+      setDownloadProgress((prev) => Math.max(prev, clamped));
+      setStatusMessage(message || 'Downloading update package...');
+
+      if (clamped >= 100) {
+        setIsDownloading(false);
+        setDownloadCompleted(true);
       }
     });
 
     return unsubscribe;
   }, [isOpen]);
 
-  if (!isOpen || !updateInfo) return null;
+  const updateVersion = updateInfo?.version;
 
-  const handleDismiss = () => {
-    if (updateInfo?.version) {
+  const handleDismiss = useCallback(() => {
+    if (updateVersion) {
       try {
-        localStorage.setItem('geohub_dismissed_update_version', updateInfo.version);
-        sessionStorage.setItem('geohub_dismissed_update_version', updateInfo.version);
-      } catch {}
+        localStorage.setItem('geohub_dismissed_update_version', updateVersion);
+        sessionStorage.setItem('geohub_dismissed_update_version', updateVersion);
+      } catch {
+        // Ignore storage quota / privacy mode errors
+      }
     }
     onClose();
-  };
+  }, [updateVersion, onClose]);
+
+  useEffect(() => {
+    if (!isOpen || isMandatory || isDownloading) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        handleDismiss();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, isMandatory, isDownloading, handleDismiss]);
+
+  if (!isOpen || !updateInfo) return null;
 
   const handleStartDownload = () => {
     if (updateInfo?.version) {
       try {
         localStorage.setItem('geohub_dismissed_update_version', updateInfo.version);
         sessionStorage.setItem('geohub_dismissed_update_version', updateInfo.version);
-      } catch {}
+      } catch {
+        // Ignore storage quota / privacy mode errors
+      }
     }
+    setDownloadError(null);
+    setDownloadCompleted(false);
     setIsDownloading(true);
-    setDownloadProgress(10);
-    setStatusMessage('Initiating download...');
+    setDownloadProgress(1);
+    setStatusMessage('Connecting to update server...');
     triggerApkInstallation(updateInfo.download_url);
   };
+
+  const installedVersion = getInstalledVersion();
+  const clampedProgress = Math.min(100, Math.max(1, downloadProgress));
 
   const releaseNotesList = updateInfo.release_notes
     ? updateInfo.release_notes
@@ -84,147 +130,418 @@ export const UpdateAvailableModal: React.FC<UpdateAvailableModalProps> = ({
         .filter(Boolean)
     : ['Routine stability improvements and UI optimizations.'];
 
-  return (
+  const modalNode = (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="update-modal-title"
+      aria-describedby="update-modal-subtitle"
       data-testid="modal-update-available"
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-[#051F20]/75 backdrop-blur-md select-none transition-all duration-300 animate-fadeIn overflow-y-auto"
-      style={{ zIndex: 9999, backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
+      className="update-modal-backdrop fixed inset-0 flex items-center justify-center"
       onClick={(e) => {
         if (!isMandatory && !isDownloading && e.target === e.currentTarget) {
           handleDismiss();
         }
       }}
     >
-      <div
-        className="w-full max-w-md bg-white rounded-3xl p-5 sm:p-6 shadow-[0_24px_64px_rgba(5,31,32,0.30)] border border-[#DAF1DE] relative overflow-hidden flex flex-col gap-4 text-[#051F20]"
-        style={{
-          animation: 'geohubModalPopIn 220ms cubic-bezier(0.16, 1, 0.3, 1)',
-        }}
-      >
-        {/* Soft Ambient Radiance */}
-        <div className="absolute -top-12 -right-12 w-36 h-36 bg-[#DAF1DE] rounded-full blur-2xl opacity-70 pointer-events-none" />
-        <div className="absolute -top-8 -left-8 w-28 h-28 bg-[#8EB69B]/20 rounded-full blur-xl opacity-60 pointer-events-none" />
-
-        {/* Top Header Pill Bar */}
-        <div className="flex items-center justify-between relative z-10">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#DAF1DE] text-[#163832] border border-[#8EB69B]/40">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
-              <span>Update Ready</span>
-            </span>
-
-            {isMandatory && (
-              <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#D9534F]/10 text-[#D9534F] border border-[#D9534F]/30">
-                Required
+      <div className="update-modal-card" onClick={(e) => e.stopPropagation()}>
+        {/* Header Band */}
+        <div className="update-modal-header-band">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span
+                className="inline-flex items-center gap-2 px-3 py-1 rounded-full font-bold uppercase tracking-wider"
+                style={{
+                  backgroundColor: '#DAF1DE',
+                  color: '#163832',
+                  border: '1px solid rgba(142, 182, 155, 0.55)',
+                  fontSize: '12px',
+                  lineHeight: '16px',
+                  letterSpacing: '0.06em',
+                }}
+              >
+                <span
+                  className="animate-pulse"
+                  style={{
+                    width: '8px',
+                    height: '8px',
+                    borderRadius: '9999px',
+                    backgroundColor: '#163832',
+                    display: 'inline-block',
+                    flexShrink: 0,
+                  }}
+                />
+                <span>Update Ready</span>
               </span>
+
+              {isMandatory && (
+                <span
+                  className="inline-flex items-center px-3 py-1 rounded-full font-bold uppercase tracking-wider"
+                  style={{
+                    backgroundColor: 'rgba(217, 83, 79, 0.12)',
+                    color: '#D9534F',
+                    border: '1px solid rgba(217, 83, 79, 0.35)',
+                    fontSize: '12px',
+                    lineHeight: '16px',
+                    letterSpacing: '0.06em',
+                  }}
+                >
+                  Required
+                </span>
+              )}
+            </div>
+
+            {!isMandatory && (
+              <button
+                type="button"
+                onClick={handleDismiss}
+                disabled={isDownloading}
+                aria-label="Close update modal"
+                className="update-modal-close-btn"
+              >
+                <X size={18} strokeWidth={2.2} />
+              </button>
             )}
           </div>
 
-          {!isMandatory && (
-            <button
-              type="button"
-              onClick={handleDismiss}
-              disabled={isDownloading}
-              aria-label="Close update modal"
-              className="w-7 h-7 rounded-full bg-[#F6FBF7] text-[#235347] hover:bg-[#DAF1DE] flex items-center justify-center cursor-pointer transition-colors disabled:opacity-40"
+          {/* Hero Identity */}
+          <div className="flex items-center gap-3">
+            <div
+              className="flex items-center justify-center shrink-0"
+              style={{
+                width: '48px',
+                height: '48px',
+                borderRadius: '16px',
+                backgroundColor: '#DAF1DE',
+                border: '1px solid #8EB69B',
+                color: '#163832',
+                boxShadow: '0 4px 12px rgba(22, 56, 50, 0.08)',
+              }}
             >
-              <X size={15} />
-            </button>
-          )}
-        </div>
-
-        {/* Hero Section: Title & Icon */}
-        <div className="flex items-center gap-3.5 pt-1">
-          <div className="w-12 h-12 rounded-2xl bg-[#DAF1DE] text-[#163832] border border-[#8EB69B]/40 flex items-center justify-center shadow-xs shrink-0">
-            <Zap size={22} className="text-[#163832]" strokeWidth={2.4} />
-          </div>
-          <div className="min-w-0">
-            <h2 id="update-modal-title" className="text-base sm:text-lg font-bold text-[#051F20] truncate leading-snug">
-              GeoHub v{updateInfo.version}
-            </h2>
-            <p className="text-xs text-[#235347] font-medium truncate">
-              New build with features & stability updates
-            </p>
-          </div>
-        </div>
-
-        {/* Version Leap Card */}
-        <div className="p-3 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE] flex items-center justify-between text-xs">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[#235347] text-[11px] font-medium">Installed</span>
-            <span className="font-bold text-[#051F20] bg-white px-2 py-0.5 rounded-lg border border-[#DAF1DE]">
-              v{getInstalledVersion()}
-            </span>
-          </div>
-
-          <ArrowRight size={13} className="text-[#8EB69B] shrink-0" />
-
-          <div className="flex items-center gap-1.5">
-            <span className="text-[#235347] text-[11px] font-medium">Target</span>
-            <span className="font-bold text-[#163832] bg-[#DAF1DE] px-2 py-0.5 rounded-lg border border-[#8EB69B]/50">
-              v{updateInfo.version}
-            </span>
-          </div>
-        </div>
-
-        {/* What's New Box */}
-        <div className="p-3.5 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE] space-y-2">
-          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#235347]">
-            <span className="flex items-center gap-1.5">
-              <Sparkles size={12} className="text-[#163832]" />
-              <span>Release Notes</span>
-            </span>
-            <span className="text-[10px] text-[#8EB69B] lowercase font-normal">
-              {updateInfo.file_size_mb || '10.4 MB'}
-            </span>
-          </div>
-
-          <ul className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-            {releaseNotesList.map((note, idx) => (
-              <li key={idx} className="flex items-start gap-2 text-xs text-[#051F20] leading-snug">
-                <CheckCircle2 size={13} className="text-[#163832] mt-0.5 shrink-0" />
-                <span className="flex-1">{note}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        {/* Security & Verification Metadata */}
-        <div className="flex items-center justify-between text-[11px] text-[#235347] px-1">
-          <div className="flex items-center gap-1.5">
-            <ShieldCheck size={13} className="text-[#163832]" />
-            <span>Verified Package</span>
-          </div>
-          <span>{updateInfo.released_at}</span>
-        </div>
-
-        {/* Download Progress (if active) */}
-        {isDownloading && (
-          <div className="p-3 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE] space-y-1.5 animate-fadeIn">
-            <div className="flex items-center justify-between text-xs font-semibold text-[#163832]">
-              <span className="truncate">{statusMessage}</span>
-              <span className="font-mono">{Math.max(0, downloadProgress)}%</span>
+              <Zap size={22} strokeWidth={2.2} />
             </div>
-            <div className="w-full h-2 bg-[#DAF1DE] rounded-full overflow-hidden">
+
+            <div className="min-w-0 flex-1">
+              <h2
+                id="update-modal-title"
+                className="font-bold truncate"
+                style={{
+                  fontSize: '18px',
+                  lineHeight: '24px',
+                  color: '#051F20',
+                  letterSpacing: '-0.01em',
+                }}
+              >
+                GeoHub v{updateInfo.version}
+              </h2>
+              <p
+                id="update-modal-subtitle"
+                className="font-medium"
+                style={{
+                  fontSize: '13px',
+                  lineHeight: '18px',
+                  color: '#235347',
+                }}
+              >
+                New build with features &amp; stability updates
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Scrollable Content Body */}
+        <div className="update-modal-body">
+          {/* Version Transition Card */}
+          <div
+            className="flex items-center justify-between gap-2 flex-wrap"
+            style={{
+              padding: '12px 14px',
+              borderRadius: '16px',
+              backgroundColor: '#F6FBF7',
+              border: '1px solid #DAF1DE',
+            }}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className="font-semibold"
+                style={{ fontSize: '12px', lineHeight: '16px', color: '#235347' }}
+              >
+                Installed
+              </span>
+              <span
+                className="font-bold"
+                style={{
+                  fontSize: '12px',
+                  lineHeight: '16px',
+                  color: '#051F20',
+                  backgroundColor: '#FFFFFF',
+                  border: '1px solid #DAF1DE',
+                  borderRadius: '8px',
+                  padding: '4px 8px',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                v{installedVersion}
+              </span>
+            </div>
+
+            <div
+              className="flex items-center justify-center shrink-0"
+              style={{
+                width: '28px',
+                height: '28px',
+                borderRadius: '9999px',
+                backgroundColor: '#FFFFFF',
+                border: '1px solid #DAF1DE',
+                color: '#235347',
+              }}
+            >
+              <ArrowRight size={14} strokeWidth={2.2} />
+            </div>
+
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className="font-semibold"
+                style={{ fontSize: '12px', lineHeight: '16px', color: '#235347' }}
+              >
+                Target
+              </span>
+              <span
+                className="font-bold"
+                style={{
+                  fontSize: '12px',
+                  lineHeight: '16px',
+                  color: '#163832',
+                  backgroundColor: '#DAF1DE',
+                  border: '1px solid #8EB69B',
+                  borderRadius: '8px',
+                  padding: '4px 8px',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                v{updateInfo.version}
+              </span>
+            </div>
+          </div>
+
+          {/* Release Notes Card */}
+          <div
+            className="flex flex-col gap-2.5"
+            style={{
+              padding: '14px',
+              borderRadius: '18px',
+              backgroundColor: '#F6FBF7',
+              border: '1px solid #DAF1DE',
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span
+                className="inline-flex items-center gap-1.5 font-bold uppercase"
+                style={{
+                  fontSize: '12px',
+                  lineHeight: '16px',
+                  letterSpacing: '0.06em',
+                  color: '#235347',
+                }}
+              >
+                <Sparkles size={14} style={{ color: '#163832' }} />
+                <span>Release Notes</span>
+              </span>
+
+              <span
+                className="font-semibold"
+                style={{
+                  fontSize: '12px',
+                  lineHeight: '16px',
+                  color: '#163832',
+                  backgroundColor: '#FFFFFF',
+                  border: '1px solid #DAF1DE',
+                  borderRadius: '9999px',
+                  padding: '2px 10px',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {updateInfo.file_size_mb || '10.4 MB'}
+              </span>
+            </div>
+
+            <ul
+              className="flex flex-col gap-2 overflow-y-auto"
+              style={{ maxHeight: '150px', paddingRight: '2px' }}
+            >
+              {releaseNotesList.map((note, idx) => (
+                <li
+                  key={idx}
+                  className="flex items-start gap-2"
+                  style={{
+                    fontSize: '13px',
+                    lineHeight: '19px',
+                    color: '#051F20',
+                    fontWeight: 500,
+                  }}
+                >
+                  <CheckCircle2
+                    size={15}
+                    style={{ color: '#163832', marginTop: '2px', flexShrink: 0 }}
+                  />
+                  <span className="flex-1">{note}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Package Verification & Release Date */}
+          <div
+            className="flex items-center justify-between gap-2 px-1"
+            style={{ fontSize: '12px', lineHeight: '16px', color: '#235347' }}
+          >
+            <div className="inline-flex items-center gap-1.5 font-semibold">
+              <ShieldCheck size={15} style={{ color: '#163832' }} />
+              <span>Verified Package</span>
+            </div>
+
+            <div
+              className="inline-flex items-center gap-1.5 font-medium"
+              style={{ fontVariantNumeric: 'tabular-nums' }}
+            >
+              <Calendar size={13} style={{ color: '#235347' }} />
+              <span>{updateInfo.released_at}</span>
+            </div>
+          </div>
+
+          {/* Linear 1% - 100% Progress Indicator / Error Banner */}
+          {(isDownloading || downloadCompleted) && !downloadError && (
+            <div
+              className="flex flex-col gap-2"
+              style={{
+                padding: '14px',
+                borderRadius: '16px',
+                backgroundColor: '#F6FBF7',
+                border: '1px solid #8EB69B',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  title={statusMessage}
+                  className="font-semibold truncate"
+                  style={{
+                    fontSize: '13px',
+                    lineHeight: '18px',
+                    color: '#163832',
+                    minWidth: 0,
+                  }}
+                >
+                  {statusMessage}
+                </span>
+                <span
+                  data-testid="update-progress-percent"
+                  className="font-bold shrink-0"
+                  style={{
+                    fontSize: '13px',
+                    lineHeight: '18px',
+                    color: '#051F20',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  {clampedProgress}%
+                </span>
+              </div>
+
               <div
-                className="h-full bg-gradient-to-r from-[#163832] to-[#235347] rounded-full transition-all duration-300"
-                style={{ width: `${Math.max(8, downloadProgress)}%` }}
-              />
-            </div>
-          </div>
-        )}
+                role="progressbar"
+                aria-label="Update download progress"
+                aria-valuemin={1}
+                aria-valuemax={100}
+                aria-valuenow={clampedProgress}
+                aria-valuetext={`${clampedProgress}% - ${statusMessage}`}
+                className="update-progress-track"
+              >
+                <div
+                  className="update-progress-fill"
+                  style={{
+                    width: `${clampedProgress}%`,
+                    transition: 'width 180ms linear',
+                  }}
+                />
+              </div>
 
-        {/* Action Buttons */}
-        <div className="flex items-center gap-2 pt-1 border-t border-[#DAF1DE]/70">
+              <div
+                className="flex items-center justify-between"
+                style={{
+                  fontSize: '12px',
+                  lineHeight: '16px',
+                  color: '#235347',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                <span>1%</span>
+                <span className="font-medium">
+                  {clampedProgress >= 100 ? 'Ready to install' : 'In progress'}
+                </span>
+                <span>100%</span>
+              </div>
+            </div>
+          )}
+
+          {downloadError && (() => {
+            const isPermissionAlert =
+              downloadError.toLowerCase().includes('permission') ||
+              downloadError.toLowerCase().includes('unknown apps');
+            return (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5"
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '16px',
+                  backgroundColor: isPermissionAlert
+                    ? 'rgba(242, 184, 75, 0.14)'
+                    : 'rgba(217, 83, 79, 0.12)',
+                  border: isPermissionAlert
+                    ? '1px solid rgba(242, 184, 75, 0.40)'
+                    : '1px solid rgba(217, 83, 79, 0.35)',
+                  color: isPermissionAlert ? '#051F20' : '#D9534F',
+                }}
+              >
+                <AlertCircle
+                  size={18}
+                  style={{
+                    flexShrink: 0,
+                    marginTop: '1px',
+                    color: isPermissionAlert ? '#F2B84B' : '#D9534F',
+                  }}
+                />
+                <div className="flex-1 min-w-0">
+                  <p
+                    className="font-bold"
+                    style={{
+                      fontSize: '13px',
+                      lineHeight: '18px',
+                      color: isPermissionAlert ? '#051F20' : '#D9534F',
+                    }}
+                  >
+                    {isPermissionAlert ? 'Permission Required' : 'Download Failed'}
+                  </p>
+                  <p
+                    className="font-medium"
+                    style={{ fontSize: '12px', lineHeight: '16px', color: '#051F20' }}
+                  >
+                    {downloadError}
+                  </p>
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+
+        {/* Action Footer */}
+        <div className="update-modal-footer">
           {!isMandatory && (
             <button
               type="button"
               onClick={handleDismiss}
               disabled={isDownloading}
-              className="flex-1 h-11 rounded-2xl border border-[#DAF1DE] text-xs font-bold text-[#235347] hover:bg-[#F6FBF7] transition-colors cursor-pointer disabled:opacity-40"
+              className="update-modal-btn-secondary"
             >
               Later
             </button>
@@ -234,12 +551,17 @@ export const UpdateAvailableModal: React.FC<UpdateAvailableModalProps> = ({
             type="button"
             onClick={handleStartDownload}
             disabled={isDownloading}
-            className="flex-1 h-11 rounded-2xl bg-[#163832] hover:bg-[#0B2B26] active:scale-95 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer disabled:opacity-75"
+            className="update-modal-btn-primary"
           >
             {isDownloading ? (
               <>
                 <Loader2 size={16} className="animate-spin" />
                 <span>Installing...</span>
+              </>
+            ) : downloadError ? (
+              <>
+                <DownloadCloud size={16} />
+                <span>Retry Update</span>
               </>
             ) : (
               <>
@@ -252,6 +574,11 @@ export const UpdateAvailableModal: React.FC<UpdateAvailableModalProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(modalNode, document.body);
+  }
+  return modalNode;
 };
 
 export default UpdateAvailableModal;

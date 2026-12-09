@@ -92,20 +92,43 @@ export const ProfileView: React.FC = () => {
     return () => window.removeEventListener('hashchange', handleHash);
   }, []);
 
+  const updateUnsubscribeRef = React.useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      updateUnsubscribeRef.current?.();
+      updateUnsubscribeRef.current = null;
+    };
+  }, []);
+
   const handleDirectUpdateFromSettings = () => {
     if (!updateInfo) return;
+    updateUnsubscribeRef.current?.();
     setIsDownloadingUpdate(true);
-    setUpdateDownloadProgress(10);
-    setUpdateStatusMessage('Initiating download...');
+    setUpdateDownloadProgress(1);
+    setUpdateStatusMessage('Connecting to update server...');
 
     const unsubscribe = onApkDownloadProgress((progress, message) => {
-      setUpdateDownloadProgress(progress);
-      setUpdateStatusMessage(message);
-      if (progress === 100 || progress < 0) {
+      if (progress < 0) {
         setIsDownloadingUpdate(false);
+        setUpdateDownloadProgress(0);
+        setUpdateStatusMessage(message || 'Update download failed.');
+        unsubscribe();
+        updateUnsubscribeRef.current = null;
+        return;
+      }
+
+      const clamped = Math.min(100, Math.max(1, Math.round(progress)));
+      setUpdateDownloadProgress((prev) => Math.max(prev, clamped));
+      setUpdateStatusMessage(message || 'Downloading update package...');
+      if (clamped >= 100) {
+        setIsDownloadingUpdate(false);
+        unsubscribe();
+        updateUnsubscribeRef.current = null;
       }
     });
 
+    updateUnsubscribeRef.current = unsubscribe;
     triggerApkInstallation(updateInfo.download_url);
   };
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
@@ -794,7 +817,10 @@ export const ProfileView: React.FC = () => {
 
             {/* If update is available: Highlighted Box with Direct Download */}
             {updateInfo ? (
-              <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-50 to-emerald-50 border-2 border-emerald-500/50 flex flex-col gap-3">
+              <div
+                className="p-4 rounded-2xl border-2 border-[#8EB69B] flex flex-col gap-3"
+                style={{ backgroundColor: '#F6FBF7' }}
+              >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Sparkles size={18} className="text-emerald-700" />
@@ -822,15 +848,26 @@ export const ProfileView: React.FC = () => {
 
                 {/* In-Card Download Progress */}
                 {isDownloadingUpdate && (
-                  <div className="flex flex-col gap-1.5 bg-white rounded-xl p-3 border border-emerald-300">
+                  <div className="flex flex-col gap-1.5 bg-white rounded-xl p-3 border border-[#8EB69B]">
                     <div className="flex justify-between text-xs font-bold text-[#163832]">
-                      <span>{updateStatusMessage || 'Downloading update...'}</span>
-                      <span>{updateDownloadProgress}%</span>
+                      <span>{updateStatusMessage || 'Downloading update package...'}</span>
+                      <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {Math.min(100, Math.max(1, updateDownloadProgress))}%
+                      </span>
                     </div>
-                    <div className="w-full h-2 bg-[#DAF1DE] rounded-full overflow-hidden">
+                    <div
+                      role="progressbar"
+                      aria-valuemin={1}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.min(100, Math.max(1, updateDownloadProgress))}
+                      className="update-progress-track"
+                    >
                       <div
-                        className="h-full bg-emerald-600 transition-all duration-300 rounded-full"
-                        style={{ width: `${Math.max(5, updateDownloadProgress)}%` }}
+                        className="update-progress-fill"
+                        style={{
+                          width: `${Math.min(100, Math.max(1, updateDownloadProgress))}%`,
+                          transition: 'width 180ms linear',
+                        }}
                       />
                     </div>
                   </div>
@@ -954,7 +991,10 @@ export const ProfileView: React.FC = () => {
 
             {/* If update is available: Highlighted Box with Direct Download */}
             {updateInfo ? (
-              <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-50 to-emerald-50 border-2 border-emerald-500/50 flex flex-col gap-3">
+              <div
+                className="p-4 rounded-2xl border-2 border-[#8EB69B] flex flex-col gap-3"
+                style={{ backgroundColor: '#F6FBF7' }}
+              >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Sparkles size={18} className="text-emerald-700" />
@@ -982,15 +1022,26 @@ export const ProfileView: React.FC = () => {
 
                 {/* In-Card Download Progress */}
                 {isDownloadingUpdate && (
-                  <div className="flex flex-col gap-1.5 bg-white rounded-xl p-3 border border-emerald-300">
+                  <div className="flex flex-col gap-1.5 bg-white rounded-xl p-3 border border-[#8EB69B]">
                     <div className="flex justify-between text-xs font-bold text-[#163832]">
-                      <span>{updateStatusMessage || 'Downloading update...'}</span>
-                      <span>{updateDownloadProgress}%</span>
+                      <span>{updateStatusMessage || 'Downloading update package...'}</span>
+                      <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {Math.min(100, Math.max(1, updateDownloadProgress))}%
+                      </span>
                     </div>
-                    <div className="w-full h-2 bg-[#DAF1DE] rounded-full overflow-hidden">
+                    <div
+                      role="progressbar"
+                      aria-valuemin={1}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.min(100, Math.max(1, updateDownloadProgress))}
+                      className="update-progress-track"
+                    >
                       <div
-                        className="h-full bg-emerald-600 transition-all duration-300 rounded-full"
-                        style={{ width: `${Math.max(5, updateDownloadProgress)}%` }}
+                        className="update-progress-fill"
+                        style={{
+                          width: `${Math.min(100, Math.max(1, updateDownloadProgress))}%`,
+                          transition: 'width 180ms linear',
+                        }}
                       />
                     </div>
                   </div>

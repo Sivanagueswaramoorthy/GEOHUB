@@ -3201,3 +3201,204 @@ button.pill-button-pressable[data-variant="secondary"]:hover {
   transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
   pointer-events: none !important;
 }
+
+/* ==========================================================================
+   OTA Update Available Modal (Forest & Mint Botanical Spec)
+   ========================================================================== */
+.update-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background-color: rgba(5, 31, 32, 0.58);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  overflow-y: auto;
+  user-select: none;
+  animation: fadeIn 200ms ease-out forwards;
+}
+
+.update-modal-card {
+  width: 100%;
+  max-width: 440px;
+  max-height: calc(100dvh - 32px);
+  background-color: #FFFFFF;
+  color: #051F20;
+  border-radius: 24px;
+  border: 1px solid #DAF1DE;
+  box-shadow: 0 24px 64px rgba(5, 31, 32, 0.26), 0 6px 20px rgba(5, 31, 32, 0.08);
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  animation: geohubModalPopIn 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.update-modal-header-band {
+  background: linear-gradient(180deg, #F6FBF7 0%, #FFFFFF 100%);
+  padding: 20px 20px 16px 20px;
+  border-bottom: 1px solid #DAF1DE;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.update-modal-body {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.update-modal-footer {
+  padding: 14px 20px 20px 20px;
+  border-top: 1px solid #DAF1DE;
+  background-color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.update-modal-close-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 9999px;
+  background-color: #F6FBF7;
+  border: 1px solid #DAF1DE;
+  color: #235347;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 180ms ease-out, color 180ms ease-out, transform 150ms ease-out;
+}
+
+.update-modal-close-btn:hover:not(:disabled) {
+  background-color: #DAF1DE;
+  color: #051F20;
+}
+
+.update-modal-close-btn:focus-visible,
+.update-modal-btn-secondary:focus-visible,
+.update-modal-btn-primary:focus-visible {
+  outline: 2px solid #8EB69B;
+  outline-offset: 2px;
+}
+
+.update-modal-close-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.update-modal-btn-secondary {
+  flex: 1 1 0%;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 16px;
+  border: 1px solid #DAF1DE;
+  background-color: #FFFFFF;
+  color: #235347;
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 180ms ease-out, border-color 180ms ease-out, transform 150ms ease-out;
+}
+
+.update-modal-btn-secondary:hover:not(:disabled) {
+  background-color: #F6FBF7;
+  border-color: #8EB69B;
+  color: #051F20;
+}
+
+.update-modal-btn-secondary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.update-modal-btn-primary {
+  flex: 1 1 0%;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 16px;
+  border: none;
+  background-color: #163832;
+  color: #FFFFFF;
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-shadow: 0 6px 18px rgba(22, 56, 50, 0.24);
+  cursor: pointer;
+  transition: background-color 180ms ease-out, box-shadow 180ms ease-out, transform 150ms ease-out;
+}
+
+.update-modal-btn-primary:hover:not(:disabled) {
+  background-color: #0B2B26;
+  box-shadow: 0 8px 22px rgba(11, 43, 38, 0.30);
+}
+
+.update-modal-btn-primary:disabled {
+  opacity: 0.85;
+  cursor: wait;
+}
+
+.update-progress-track {
+  width: 100%;
+  height: 10px;
+  background-color: #DAF1DE;
+  border: 1px solid rgba(142, 182, 155, 0.45);
+  border-radius: 9999px;
+  overflow: hidden;
+  position: relative;
+}
+
+.update-progress-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #163832 0%, #235347 100%);
+  transition-property: width;
+  transition-duration: 180ms;
+  transition-timing-function: linear;
+  will-change: width;
+}
+
+@media (min-width: 640px) {
+  .update-modal-header-band {
+    padding: 22px 24px 18px 24px;
+  }
+  .update-modal-body {
+    padding: 18px 24px;
+  }
+  .update-modal-footer {
+    padding: 16px 24px 22px 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .update-modal-backdrop,
+  .update-modal-card {
+    animation: none !important;
+  }
+  .update-progress-fill {
+    transition-duration: 0ms !important;
+  }
+}

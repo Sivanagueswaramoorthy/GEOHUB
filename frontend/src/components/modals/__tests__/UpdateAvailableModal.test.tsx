@@ -148,20 +148,116 @@ describe('UpdateAvailableModal Component', () => {
     expect(versionChecker.triggerApkInstallation).toHaveBeenCalledWith(mockManifest.download_url);
     expect(screen.getByText(/installing.../i)).toBeInTheDocument();
 
+    // Starts linearly at 1%
+    const progressBar = screen.getByRole('progressbar');
+    expect(progressBar).toHaveAttribute('aria-valuemin', '1');
+    expect(progressBar).toHaveAttribute('aria-valuemax', '100');
+    expect(progressBar).toHaveAttribute('aria-valuenow', '1');
+    const fill = progressBar.firstElementChild as HTMLElement;
+    expect(fill.style.width).toBe('1%');
+    expect(fill.style.transition).toContain('linear');
+    expect(screen.getByTestId('update-progress-percent')).toHaveTextContent('1%');
+
     // Simulate progress updates
     act(() => {
       progressCallback?.(45, 'Downloading package... 45%');
     });
 
-    expect(screen.getByText('45%')).toBeInTheDocument();
+    expect(screen.getByTestId('update-progress-percent')).toHaveTextContent('45%');
     expect(screen.getByText('Downloading package... 45%')).toBeInTheDocument();
+    expect(progressBar).toHaveAttribute('aria-valuenow', '45');
+    expect(fill.style.width).toBe('45%');
 
     // Complete download
     act(() => {
       progressCallback?.(100, 'Install completed');
     });
 
-    // Should return to ready state once download finishes (100%)
+    // Reaches 100% and returns action button to ready state
+    expect(screen.getByTestId('update-progress-percent')).toHaveTextContent('100%');
+    expect(progressBar).toHaveAttribute('aria-valuenow', '100');
+    expect(fill.style.width).toBe('100%');
     expect(screen.getByRole('button', { name: /update now/i })).toBeInTheDocument();
+  });
+
+  it('displays download failure alert and allows retry when progress is negative', () => {
+    render(
+      <UpdateAvailableModal
+        isOpen={true}
+        updateInfo={mockManifest}
+        onClose={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /update now/i }));
+
+    act(() => {
+      progressCallback?.(-1, 'Network timeout while downloading');
+    });
+
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText('Download Failed')).toBeInTheDocument();
+    expect(screen.getByText('Network timeout while downloading')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /retry update/i })).toBeInTheDocument();
+  });
+
+  it('keeps linear 1-100% progress monotonic and handles permission prompt cleanly', () => {
+    render(
+      <UpdateAvailableModal
+        isOpen={true}
+        updateInfo={mockManifest}
+        onClose={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /update now/i }));
+
+    act(() => {
+      progressCallback?.(35, 'Downloading update package...');
+    });
+    expect(screen.getByTestId('update-progress-percent')).toHaveTextContent('35%');
+
+    // Out-of-order lower percentage must not regress the linear bar
+    act(() => {
+      progressCallback?.(20, 'Downloading update package...');
+    });
+    expect(screen.getByTestId('update-progress-percent')).toHaveTextContent('35%');
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '35');
+
+    // Permission required prompt re-enables retry without freezing
+    act(() => {
+      progressCallback?.(-1, 'Permission required: Please enable Install Unknown Apps in Settings, then tap Retry Update.');
+    });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText('Permission Required')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /retry update/i })).toBeEnabled();
+  });
+
+  it('closes on Escape key when optional and idle, but blocks Escape when mandatory', () => {
+    const handleClose = vi.fn();
+    const { rerender } = render(
+      <UpdateAvailableModal
+        isOpen={true}
+        updateInfo={mockManifest}
+        isMandatory={false}
+        onClose={handleClose}
+      />
+    );
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(handleClose).toHaveBeenCalledTimes(1);
+
+    handleClose.mockClear();
+    rerender(
+      <UpdateAvailableModal
+        isOpen={true}
+        updateInfo={mockManifest}
+        isMandatory={true}
+        onClose={handleClose}
+      />
+    );
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(handleClose).not.toHaveBeenCalled();
   });
 });

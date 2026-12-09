@@ -1,12 +1,12 @@
 {
-  "version": "1.6.78",
-  "version_code": 97,
+  "version": "1.6.79",
+  "version_code": 98,
   "apk_filename": "geohub-app.apk",
-  "release_notes": "SuperAdmin mobile navigation bar (Home, Access, Features, Logs, Profile), sticky TopBar, and tab synchronization",
+  "release_notes": "Rebuilt OTA push update UI/UX with crisp Forest & Mint popup, smooth 1-100% linear progress bar, web fallback progress, and error/permission recovery",
   "download_url": "https://raw.githubusercontent.com/Sivanagueswaramoorthy/GEOHUB/master/geohub-app.apk",
   "min_supported_version": "1.0.0",
-  "released_at": "2026-12-08",
-  "file_size_bytes": 10954382,
+  "released_at": "2026-12-09",
+  "file_size_bytes": 10956126,
   "file_size_mb": "10.45 MB",
-  "sha256": "F7D13DC26D471A694CF032CA3C3C0526ACDB04A09A071EDCBB91C7B122F04E2D"
+  "sha256": "5E5FC1810ECFA2F0CABDDFCE58B0DB66B0D3BB74304D6ACD4E8C34B457101F54"
 }

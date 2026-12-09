@@ -246,6 +246,8 @@ export async function registerDeviceTelemetry(userId?: string): Promise<boolean>
   }
 }
 
+let activeWebProgressTimer: number | null = null;
+
 /**
  * Triggers APK download and native package installation.
  */
@@ -273,8 +275,13 @@ export function triggerApkInstallation(rawDownloadUrl: string): void {
     return;
   }
 
-  // Web / fallback: Direct browser download trigger
+  // Web / fallback: Direct browser download trigger with smooth 1-100% linear feedback
   if (typeof window !== 'undefined') {
+    if (activeWebProgressTimer !== null) {
+      window.clearInterval(activeWebProgressTimer);
+      activeWebProgressTimer = null;
+    }
+
     const a = document.createElement('a');
     a.href = fullUrl;
     a.download = 'geohub-app.apk';
@@ -282,6 +289,37 @@ export function triggerApkInstallation(rawDownloadUrl: string): void {
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
+
+    const progressCb = (window as any).__onApkDownloadProgress as
+      | ((progress: number, message: string) => void)
+      | undefined;
+
+    if (typeof progressCb === 'function') {
+      let current = 1;
+      progressCb(current, 'Starting package download...');
+      activeWebProgressTimer = window.setInterval(() => {
+        const activeCb = (window as any).__onApkDownloadProgress as
+          | ((progress: number, message: string) => void)
+          | undefined;
+        if (typeof activeCb !== 'function') {
+          if (activeWebProgressTimer !== null) {
+            window.clearInterval(activeWebProgressTimer);
+            activeWebProgressTimer = null;
+          }
+          return;
+        }
+        current = Math.min(100, current + 1);
+        if (current < 100) {
+          activeCb(current, 'Downloading update package...');
+        } else {
+          activeCb(100, 'Download started in browser');
+          if (activeWebProgressTimer !== null) {
+            window.clearInterval(activeWebProgressTimer);
+            activeWebProgressTimer = null;
+          }
+        }
+      }, 14);
+    }
   }
 }
 
