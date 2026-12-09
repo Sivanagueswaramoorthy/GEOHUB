@@ -78,6 +78,11 @@ class Event(Base):
     created_by = Column(String(64), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     attendance_count = Column(Integer, default=0)
+    entry_otp = Column(String(16), nullable=True)
+    exit_otp = Column(String(16), nullable=True)
+    otp_expires_at = Column(DateTime, nullable=True)
+    prev_entry_otp = Column(String(16), nullable=True)
+    prev_otp_expires_at = Column(DateTime, nullable=True)
 
 class EventRegistration(Base):
     __tablename__ = "event_registrations"

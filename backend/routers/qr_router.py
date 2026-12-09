@@ -133,8 +133,8 @@ def verify_attendance_qr(
     reg = db.query(models.EventRegistration).filter(models.EventRegistration.id == reg_id).first()
     if not reg:
         raise HTTPException(
-            status_code=400,
-            detail="Attendance denied: Attendee is not registered for this event."
+            status_code=403,
+            detail=f'Not registered for this event: Attendee is not registered for "{event.title}".'
         )
 
     # Single atomic transaction: mark token used + write attendance record + increment event attendance count

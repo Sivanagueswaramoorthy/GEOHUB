@@ -528,6 +528,55 @@ class ApiClient {
     });
   }
 
+  public async generateEventOtp(
+    eventId: string,
+    otp?: string,
+    phase: 'entry' | 'exit' = 'entry',
+    ttlSeconds = 20
+  ) {
+    return await this.request<{
+      event_id: string;
+      entry_otp: string;
+      exit_otp?: string;
+      expires_at: string;
+    }>(`/events/${encodeURIComponent(eventId)}/otp`, {
+      method: 'POST',
+      body: JSON.stringify({
+        otp,
+        phase,
+        ttl_seconds: ttlSeconds,
+      }),
+    });
+  }
+
+  public async checkInWithOtp(params: {
+    otp: string;
+    eventId?: string;
+    phase?: 'entry' | 'exit';
+    qrPayload?: string;
+  }) {
+    const path = params.eventId
+      ? `/events/${encodeURIComponent(params.eventId)}/check-in-otp`
+      : '/events/check-in-otp';
+    return await this.request<{
+      success: boolean;
+      message: string;
+      event_id: string;
+      event_title: string;
+      attendee_name: string;
+      status: string;
+      check_in_time: string;
+    }>(path, {
+      method: 'POST',
+      body: JSON.stringify({
+        otp: params.otp,
+        event_id: params.eventId,
+        phase: params.phase || 'entry',
+        qr_payload: params.qrPayload,
+      }),
+    });
+  }
+
   // ==========================================
   // Financial Ledger & Treasury
   // ==========================================

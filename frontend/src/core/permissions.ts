@@ -445,7 +445,7 @@ export interface OtpValidationResult {
   valid: boolean;
   status: AttendanceStatus;
   error?: string;
-  code: 'success' | 'already_marked' | 'invalid_or_expired' | 'not_authorized';
+  code: 'success' | 'already_marked' | 'invalid_or_expired' | 'not_authorized' | 'not_registered';
 }
 
 /**
@@ -460,8 +460,9 @@ export const validateEventOtp = (params: {
   phase?: 'entry' | 'exit';
   currentAttendance?: AttendanceRecord;
   scannerUserId?: string;
+  requireRegistration?: boolean;
 }): OtpValidationResult => {
-  const { event, otp, phase = 'entry', currentAttendance, scannerUserId } = params;
+  const { event, otp, phase = 'entry', currentAttendance, scannerUserId, requireRegistration } = params;
 
   // Scanner authority check (if scanned by another volunteer/proctor)
   if (scannerUserId && scannerUserId !== params.userId && !canScanForEvent(scannerUserId, event)) {
@@ -474,9 +475,16 @@ export const validateEventOtp = (params: {
   }
 
   const cleanOtp = otp.trim();
+  const now = Date.now();
+  const hasActiveGraceOtp = Boolean(
+    event.prevEntryOtp &&
+      event.prevOtpExpiresAt &&
+      now <= event.prevOtpExpiresAt &&
+      cleanOtp === event.prevEntryOtp
+  );
 
-  // Expiry check
-  if (event.otpExpiresAt && Date.now() > event.otpExpiresAt) {
+  // Expiry check (allow active grace OTP during rotation)
+  if (event.otpExpiresAt && now > event.otpExpiresAt && !hasActiveGraceOtp) {
     return {
       valid: false,
       status: currentAttendance?.status || 'Not marked',
@@ -488,12 +496,20 @@ export const validateEventOtp = (params: {
   // Internal events: single OTP
   if (event.eventType !== 'external') {
     const validOtp = event.entryOtp || event.qrToken || '829401';
-    if (cleanOtp !== validOtp) {
+    if (cleanOtp !== validOtp && !hasActiveGraceOtp) {
       return {
         valid: false,
         status: currentAttendance?.status || 'Not marked',
         error: 'Invalid or expired OTP',
         code: 'invalid_or_expired',
+      };
+    }
+    if (requireRegistration && !(event.registeredUserIds || []).includes(params.userId)) {
+      return {
+        valid: false,
+        status: currentAttendance?.status || 'Not marked',
+        error: `Not registered for "${event.title}". Please register for this event before marking attendance.`,
+        code: 'not_registered',
       };
     }
     if (currentAttendance?.status === 'Completed' || currentAttendance?.status === 'verified') {
@@ -514,12 +530,20 @@ export const validateEventOtp = (params: {
   // External events: two phases
   if (phase === 'entry') {
     const validEntryOtp = event.entryOtp || '419203';
-    if (cleanOtp !== validEntryOtp) {
+    if (cleanOtp !== validEntryOtp && !hasActiveGraceOtp) {
       return {
         valid: false,
         status: currentAttendance?.status || 'Not marked',
         error: 'Invalid or expired Entry OTP',
         code: 'invalid_or_expired',
+      };
+    }
+    if (requireRegistration && !(event.registeredUserIds || []).includes(params.userId)) {
+      return {
+        valid: false,
+        status: currentAttendance?.status || 'Not marked',
+        error: `Not registered for "${event.title}". Please register for this event before marking attendance.`,
+        code: 'not_registered',
       };
     }
     if (currentAttendance?.status === 'Entered' || currentAttendance?.status === 'Completed') {
@@ -544,6 +568,14 @@ export const validateEventOtp = (params: {
         status: currentAttendance?.status || 'Not marked',
         error: 'Invalid or expired Exit OTP',
         code: 'invalid_or_expired',
+      };
+    }
+    if (requireRegistration && !(event.registeredUserIds || []).includes(params.userId)) {
+      return {
+        valid: false,
+        status: currentAttendance?.status || 'Not marked',
+        error: `Not registered for "${event.title}". Please register for this event before marking attendance.`,
+        code: 'not_registered',
       };
     }
     if (!currentAttendance || currentAttendance.status === 'Not marked') {

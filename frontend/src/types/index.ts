@@ -177,6 +177,8 @@ export interface EventModel {
   entryOtp?: string;
   exitOtp?: string;
   otpExpiresAt?: number;
+  prevEntryOtp?: string;
+  prevOtpExpiresAt?: number;
   squadGrants?: EventSquadGrant[];
   duties?: any;
   actionLogs?: EventActionLog[];

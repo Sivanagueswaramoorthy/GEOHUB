@@ -37,6 +37,7 @@ export const AttendanceView: React.FC = () => {
     setSelectedEventId,
     overrideAttendance,
     assignEventScanners,
+    publishEventOtp,
     showToast,
   } = useApp();
 
@@ -302,6 +303,20 @@ export const AttendanceView: React.FC = () => {
                 <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-[#DAF1DE] text-[#051F20]">
                   {otpSecondsLeft}s
                 </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!selectedEvent) return;
+                    const nextOtp = Math.floor(100000 + Math.random() * 900000).toString();
+                    publishEventOtp(selectedEvent.id, nextOtp, Date.now() + 60_000, 'entry');
+                    setOtpSecondsLeft(60);
+                    showToast(`✓ New OTP ${nextOtp} active for "${selectedEvent.title}"`, 'success');
+                  }}
+                  aria-label="Generate new entry OTP"
+                  className="p-2 rounded-xl bg-white border border-[#DAF1DE] text-[#163832] cursor-pointer touch-target-44 flex items-center justify-center"
+                >
+                  <RefreshCw size={15} />
+                </button>
               </div>
             </div>
 
@@ -320,6 +335,20 @@ export const AttendanceView: React.FC = () => {
                   <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-[#DAF1DE] text-[#051F20]">
                     {otpSecondsLeft}s
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!selectedEvent) return;
+                      const nextOtp = Math.floor(100000 + Math.random() * 900000).toString();
+                      publishEventOtp(selectedEvent.id, nextOtp, Date.now() + 60_000, 'exit');
+                      setOtpSecondsLeft(60);
+                      showToast(`✓ New Exit OTP ${nextOtp} active for "${selectedEvent.title}"`, 'success');
+                    }}
+                    aria-label="Generate new exit OTP"
+                    className="p-2 rounded-xl bg-white border border-[#DAF1DE] text-[#163832] cursor-pointer touch-target-44 flex items-center justify-center"
+                  >
+                    <RefreshCw size={15} />
+                  </button>
                 </div>
               </div>
             )}

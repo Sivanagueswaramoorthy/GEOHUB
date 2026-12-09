@@ -154,9 +154,36 @@ class EventResponse(BaseModel):
     created_by: str
     created_at: datetime
     attendance_count: int
+    registered_user_ids: List[str] = []
 
     class Config:
         from_attributes = True
+
+class EventOtpGenerateRequest(BaseModel):
+    otp: Optional[str] = None
+    phase: Optional[str] = "entry"
+    ttl_seconds: Optional[int] = 20
+
+class EventOtpGenerateResponse(BaseModel):
+    event_id: str
+    entry_otp: str
+    exit_otp: Optional[str] = None
+    expires_at: datetime
+
+class OtpCheckInRequest(BaseModel):
+    otp: str
+    event_id: Optional[str] = None
+    phase: Optional[str] = "entry"
+    qr_payload: Optional[str] = None
+
+class OtpCheckInResponse(BaseModel):
+    success: bool
+    message: str
+    event_id: str
+    event_title: str
+    attendee_name: str
+    status: str
+    check_in_time: datetime
 
 # Task Schemas
 class TaskCreate(BaseModel):

@@ -1,12 +1,156 @@
 import json
-from typing import List, Optional
+import secrets
+from typing import List, Optional, Dict
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from datetime import datetime
+from datetime import datetime, timedelta
 from database import get_db
 import models, schemas, auth
 
 router = APIRouter(prefix="/events", tags=["Events"])
+
+
+def _serialize_event(e: models.Event, registered_ids: Optional[List[str]] = None) -> schemas.EventResponse:
+    return schemas.EventResponse(
+        id=e.id,
+        title=e.title,
+        type=e.type,
+        date_time=e.date_time,
+        venue=e.venue,
+        description=e.description,
+        budget=e.budget,
+        poster_url=e.poster_url,
+        status=e.status,
+        cancellation_reason=e.cancellation_reason,
+        academic_year=e.academic_year,
+        volunteer_user_ids=json.loads(e.volunteer_user_ids or "[]"),
+        assigned_scanner_user_ids=json.loads(e.assigned_scanner_user_ids or "[]"),
+        geofence_enabled=e.geofence_enabled or False,
+        latitude=e.latitude,
+        longitude=e.longitude,
+        geofence_radius_meters=e.geofence_radius_meters or 100.0,
+        created_by=e.created_by,
+        created_at=e.created_at,
+        attendance_count=e.attendance_count,
+        registered_user_ids=registered_ids or [],
+    )
+
+
+def _perform_otp_checkin(
+    db: Session,
+    current_user: models.User,
+    otp: str,
+    event_id: Optional[str] = None,
+    phase: str = "entry",
+) -> schemas.OtpCheckInResponse:
+    clean_otp = (otp or "").strip()
+    if len(clean_otp) < 6:
+        raise HTTPException(status_code=400, detail="Please enter a valid 6-digit OTP.")
+
+    now = datetime.utcnow()
+    target_event: Optional[models.Event] = None
+
+    def _matches_event_otp(ev: models.Event) -> bool:
+        if phase == "exit":
+            if ev.exit_otp and ev.exit_otp == clean_otp:
+                if not ev.otp_expires_at or now <= ev.otp_expires_at:
+                    return True
+            return False
+
+        if ev.entry_otp and ev.entry_otp == clean_otp:
+            if not ev.otp_expires_at or now <= ev.otp_expires_at:
+                return True
+        if ev.prev_entry_otp and ev.prev_entry_otp == clean_otp:
+            if ev.prev_otp_expires_at and now <= ev.prev_otp_expires_at:
+                return True
+        return False
+
+    if event_id:
+        ev = db.query(models.Event).filter(models.Event.id == event_id).first()
+        if not ev:
+            raise HTTPException(status_code=404, detail="Event not found.")
+        if not _matches_event_otp(ev):
+            raise HTTPException(status_code=400, detail="Invalid or expired OTP for this event.")
+        target_event = ev
+    else:
+        candidates = db.query(models.Event).filter(
+            (models.Event.entry_otp == clean_otp)
+            | (models.Event.prev_entry_otp == clean_otp)
+            | (models.Event.exit_otp == clean_otp)
+        ).all()
+        for ev in candidates:
+            if _matches_event_otp(ev):
+                target_event = ev
+                break
+        if not target_event:
+            raise HTTPException(status_code=400, detail="Invalid or expired OTP.")
+
+    # Strict registration check for the respective event
+    reg_id = f"{target_event.id}_{current_user.id}"
+    reg = db.query(models.EventRegistration).filter(
+        (models.EventRegistration.id == reg_id)
+        | (
+            (models.EventRegistration.event_id == target_event.id)
+            & (models.EventRegistration.user_id == current_user.id)
+        )
+    ).first()
+    if not reg:
+        raise HTTPException(
+            status_code=403,
+            detail=f'Not registered for this event: You are not registered for "{target_event.title}". Please register first.'
+        )
+
+    att_id = f"{target_event.id}_{current_user.id}"
+    existing_att = db.query(models.Attendance).filter(models.Attendance.id == att_id).first()
+    if existing_att:
+        raise HTTPException(status_code=400, detail=f"Attendance already marked for {target_event.title}.")
+
+    attendance = models.Attendance(
+        id=att_id,
+        event_id=target_event.id,
+        user_id=current_user.id,
+        user_name=current_user.name,
+        scanned_by=current_user.id,
+        check_in_time=now,
+        method="otp_qr"
+    )
+    db.add(attendance)
+    target_event.attendance_count = (target_event.attendance_count or 0) + 1
+    db.commit()
+
+    auth.log_audit(
+        db=db,
+        actor=current_user,
+        action="attendance_otp_verified",
+        target_type="attendance",
+        target_id=att_id,
+        target_name=current_user.name,
+        details=f"Verified attendance check-in via OTP/QR for {current_user.name} at event {target_event.title}"
+    )
+
+    try:
+        from routers.sync_router import broadcast_sync_event
+        broadcast_sync_event("ATTENDANCE_MARKED", {
+            "id": att_id,
+            "event_id": target_event.id,
+            "event_title": target_event.title,
+            "attendee_id": current_user.id,
+            "attendee_name": current_user.name,
+            "check_in_time": attendance.check_in_time.isoformat() if hasattr(attendance.check_in_time, 'isoformat') else str(attendance.check_in_time),
+            "attendance_count": target_event.attendance_count,
+        })
+    except Exception:
+        pass
+
+    return schemas.OtpCheckInResponse(
+        success=True,
+        message=f"Present verified for {target_event.title}",
+        event_id=target_event.id,
+        event_title=target_event.title,
+        attendee_name=current_user.name,
+        status="Completed",
+        check_in_time=attendance.check_in_time,
+    )
 
 # Allowed sequential transitions
 ALLOWED_TRANSITIONS = {
@@ -43,31 +187,28 @@ def get_events(
         query = query.filter(models.Event.academic_year == academic_year)
 
     events = query.order_by(models.Event.date_time.desc()).all()
-    results = []
-    for e in events:
-        results.append(schemas.EventResponse(
-            id=e.id,
-            title=e.title,
-            type=e.type,
-            date_time=e.date_time,
-            venue=e.venue,
-            description=e.description,
-            budget=e.budget,
-            poster_url=e.poster_url,
-            status=e.status,
-            cancellation_reason=e.cancellation_reason,
-            academic_year=e.academic_year,
-            volunteer_user_ids=json.loads(e.volunteer_user_ids or "[]"),
-            assigned_scanner_user_ids=json.loads(e.assigned_scanner_user_ids or "[]"),
-            geofence_enabled=e.geofence_enabled or False,
-            latitude=e.latitude,
-            longitude=e.longitude,
-            geofence_radius_meters=e.geofence_radius_meters or 100.0,
-            created_by=e.created_by,
-            created_at=e.created_at,
-            attendance_count=e.attendance_count
-        ))
-    return results
+    reg_map: Dict[str, List[str]] = {}
+    if events:
+        event_ids = [e.id for e in events]
+        regs = db.query(models.EventRegistration).filter(models.EventRegistration.event_id.in_(event_ids)).all()
+        for r in regs:
+            reg_map.setdefault(r.event_id, []).append(r.user_id)
+
+    return [_serialize_event(e, reg_map.get(e.id, [])) for e in events]
+
+@router.post("/check-in-otp", response_model=schemas.OtpCheckInResponse)
+def check_in_with_event_otp(
+    req: schemas.OtpCheckInRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_active_user)
+):
+    return _perform_otp_checkin(
+        db=db,
+        current_user=current_user,
+        otp=req.otp,
+        event_id=req.event_id,
+        phase=req.phase or "entry",
+    )
 
 @router.get("/{event_id}", response_model=schemas.EventResponse)
 def get_event(event_id: str, db: Session = Depends(get_db)):
@@ -75,28 +216,11 @@ def get_event(event_id: str, db: Session = Depends(get_db)):
     if not event:
         raise HTTPException(status_code=404, detail="Event not found.")
 
-    return schemas.EventResponse(
-        id=event.id,
-        title=event.title,
-        type=event.type,
-        date_time=event.date_time,
-        venue=event.venue,
-        description=event.description,
-        budget=event.budget,
-        poster_url=event.poster_url,
-        status=event.status,
-        cancellation_reason=event.cancellation_reason,
-        academic_year=event.academic_year,
-        volunteer_user_ids=json.loads(event.volunteer_user_ids or "[]"),
-        assigned_scanner_user_ids=json.loads(event.assigned_scanner_user_ids or "[]"),
-        geofence_enabled=event.geofence_enabled or False,
-        latitude=event.latitude,
-        longitude=event.longitude,
-        geofence_radius_meters=event.geofence_radius_meters or 100.0,
-        created_by=event.created_by,
-        created_at=event.created_at,
-        attendance_count=event.attendance_count
-    )
+    reg_ids = [
+        r.user_id
+        for r in db.query(models.EventRegistration).filter(models.EventRegistration.event_id == event_id).all()
+    ]
+    return _serialize_event(event, reg_ids)
 
 @router.post("", response_model=schemas.EventResponse)
 def create_event(
@@ -387,6 +511,78 @@ def register_for_event(
         pass
 
     return {"success": True, "message": "Registration successful"}
+
+@router.post("/{event_id}/otp", response_model=schemas.EventOtpGenerateResponse)
+def generate_or_publish_event_otp(
+    event_id: str,
+    req: schemas.EventOtpGenerateRequest,
+    db: Session = Depends(get_db),
+    actor: models.User = Depends(auth.get_current_active_user)
+):
+    event = db.query(models.Event).filter(models.Event.id == event_id).first()
+    if not event:
+        raise HTTPException(status_code=404, detail="Event not found.")
+
+    norm_role = auth.normalize_role(actor.role)
+    assigned_scanners = json.loads(event.assigned_scanner_user_ids or "[]")
+    is_staff = norm_role in ["faculty", "coordinator", "super_admin", "management", "admin", "documentation", "promotion", "treasurer", "team_admin"]
+    if not is_staff and actor.id not in assigned_scanners:
+        raise HTTPException(status_code=403, detail="Only authorized staff or assigned scanners can generate event OTPs.")
+
+    now = datetime.utcnow()
+    ttl = max(15, min(300, int(req.ttl_seconds or 20)))
+    expires_at = now + timedelta(seconds=ttl)
+
+    raw_otp = (req.otp or "").strip()
+    if len(raw_otp) == 6 and raw_otp.isdigit():
+        next_otp = raw_otp
+    else:
+        next_otp = f"{100000 + secrets.randbelow(900000)}"
+
+    phase = (req.phase or "entry").lower().strip()
+    if phase == "exit":
+        event.exit_otp = next_otp
+        event.otp_expires_at = expires_at
+    else:
+        if event.entry_otp and event.entry_otp != next_otp:
+            event.prev_entry_otp = event.entry_otp
+            event.prev_otp_expires_at = now + timedelta(seconds=15)
+        event.entry_otp = next_otp
+        event.otp_expires_at = expires_at
+
+    db.commit()
+    db.refresh(event)
+
+    try:
+        from routers.sync_router import broadcast_sync_event
+        broadcast_sync_event("EVENT_OTP_UPDATED", {
+            "event_id": event.id,
+            "expires_at": expires_at.isoformat(),
+        })
+    except Exception:
+        pass
+
+    return schemas.EventOtpGenerateResponse(
+        event_id=event.id,
+        entry_otp=event.entry_otp or next_otp,
+        exit_otp=event.exit_otp,
+        expires_at=expires_at,
+    )
+
+@router.post("/{event_id}/check-in-otp", response_model=schemas.OtpCheckInResponse)
+def check_in_specific_event_otp(
+    event_id: str,
+    req: schemas.OtpCheckInRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_active_user)
+):
+    return _perform_otp_checkin(
+        db=db,
+        current_user=current_user,
+        otp=req.otp,
+        event_id=event_id,
+        phase=req.phase or "entry",
+    )
 
 @router.get("/{event_id}/is-registered")
 def is_registered(

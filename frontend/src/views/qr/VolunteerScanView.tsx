@@ -1,14 +1,17 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ChevronLeft,
-  ArrowLeft,
   CheckCircle2,
   AlertCircle,
   Delete,
   ArrowRight,
   KeyRound,
+  ImageUp,
+  RefreshCw,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { apiClient } from '../../api/client';
+import { decodeQrFromVideoFrame, decodeQrFromImageFile } from '../../utils/qrDecoder';
 import { PopupModal } from '../../components/shared';
 
 export interface VerifiedAttendeeData {
@@ -22,9 +25,13 @@ export interface VerifiedAttendeeData {
 
 export const VolunteerScanView: React.FC = () => {
   const {
+    currentUser,
     events,
     users,
+    attendance,
     recordAttendance,
+    markAttendanceWithOtp,
+    refreshCloudData,
     setActiveTab,
   } = useApp();
 
@@ -33,60 +40,89 @@ export const VolunteerScanView: React.FC = () => {
 
   // Camera stream & controls
   const videoRef = useRef<HTMLVideoElement>(null);
+  const scanCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const scanLockRef = useRef<boolean>(false);
   const [cameraActive, setCameraActive] = useState<boolean>(false);
-  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [cameraRetryKey, setCameraRetryKey] = useState<number>(0);
 
   // OTP Entry State (6 digits)
   const [otpDigits, setOtpDigits] = useState<string[]>([]);
   const [otpError, setOtpError] = useState<string | null>(null);
+  const [isVerifying, setIsVerifying] = useState<boolean>(false);
 
   // Popup Modal State: null | 'success' | 'error'
   const [popupState, setPopupState] = useState<'success' | 'error' | null>(null);
+  const [popupErrorTitle, setPopupErrorTitle] = useState<string>('Verification Failed');
   const [popupErrorMessage, setPopupErrorMessage] = useState<string>('');
   const [verifiedData, setVerifiedData] = useState<VerifiedAttendeeData | null>(null);
 
-  // Valid Demo Gate OTPs
-  const VALID_OTPS = ['123456', '849201', '902144', '654321', '112233'];
+  const showErrorPopup = useCallback((title: string, message: string) => {
+    if (typeof navigator !== 'undefined' && navigator.vibrate) {
+      navigator.vibrate([80, 50, 80]);
+    }
+    setPopupErrorTitle(title);
+    setPopupErrorMessage(message);
+    setPopupState('error');
+  }, []);
+
+  const showSuccessPopup = useCallback((data: VerifiedAttendeeData) => {
+    if (typeof navigator !== 'undefined' && navigator.vibrate) {
+      navigator.vibrate([40, 30, 40]);
+    }
+    setVerifiedData(data);
+    setPopupState('success');
+  }, []);
 
   // Start / Stop Camera Stream
   useEffect(() => {
     if (viewMode !== 'scanner') {
-      if (cameraStream) {
-        cameraStream.getTracks().forEach((track) => track.stop());
-        setCameraStream(null);
-        setCameraActive(false);
-      }
+      setCameraActive(false);
       return;
     }
 
     let stream: MediaStream | null = null;
     let isMounted = true;
+    setCameraError(null);
 
     const startCamera = async () => {
       try {
-        if (navigator?.mediaDevices?.getUserMedia) {
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: {
-              facingMode: 'environment',
-              width: { ideal: 1280 },
-              height: { ideal: 720 },
-            },
-            audio: false,
-          });
-
+        if (!navigator?.mediaDevices?.getUserMedia) {
           if (isMounted) {
-            setCameraStream(stream);
-            setCameraActive(true);
-            if (videoRef.current) {
-              videoRef.current.srcObject = stream;
-              videoRef.current.play().catch(() => {});
-            }
+            setCameraActive(false);
+            setCameraError('Camera unavailable here. Upload a QR screenshot or use the 6-digit OTP.');
           }
-        } else {
-          if (isMounted) setCameraActive(false);
+          return;
         }
-      } catch {
-        if (isMounted) setCameraActive(false);
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        });
+
+        if (!isMounted) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+
+        setCameraActive(true);
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          videoRef.current.play().catch(() => {});
+        }
+      } catch (err: any) {
+        if (isMounted) {
+          setCameraActive(false);
+          const msg =
+            err?.name === 'NotAllowedError'
+              ? 'Camera permission denied. Allow camera access, upload a QR image, or use OTP.'
+              : 'Camera could not start. Upload a QR image or switch to OTP entry.';
+          setCameraError(msg);
+        }
       }
     };
 
@@ -98,137 +134,347 @@ export const VolunteerScanView: React.FC = () => {
         stream.getTracks().forEach((track) => track.stop());
       }
     };
-  }, [viewMode]);
+  }, [viewMode, cameraRetryKey]);
 
-  // Real-time Barcode / QR detector
+  // Verify self check-in against local registration/OTP state + online backend
+  const executeOtpCheckIn = useCallback(
+    async (
+      code: string,
+      modeLabel: 'QR Scan' | 'Gate OTP',
+      explicitEventId?: string,
+      qrPayload?: string
+    ) => {
+      const cleanCode = (code || '').trim();
+      if (!cleanCode) return;
+
+      const now = Date.now();
+      const matchedLocalEvent = explicitEventId
+        ? events.find((ev) => ev.id === explicitEventId)
+        : events.find((ev) => {
+            const activeMatch =
+              ev.entryOtp === cleanCode &&
+              (!ev.otpExpiresAt || now <= ev.otpExpiresAt);
+            const graceMatch =
+              ev.prevEntryOtp === cleanCode &&
+              Boolean(ev.prevOtpExpiresAt && now <= ev.prevOtpExpiresAt);
+            const exitMatch =
+              ev.exitOtp === cleanCode &&
+              (!ev.otpExpiresAt || now <= ev.otpExpiresAt);
+            return activeMatch || graceMatch || exitMatch;
+          });
+
+      if (matchedLocalEvent) {
+        const res = markAttendanceWithOtp({
+          eventId: matchedLocalEvent.id,
+          studentId: currentUser.uid,
+          otp: cleanCode,
+          phase: matchedLocalEvent.exitOtp === cleanCode ? 'exit' : 'entry',
+        });
+
+        if (res.valid) {
+          setOtpError(null);
+          showSuccessPopup({
+            userName: currentUser.name,
+            userRoll: currentUser.rollNo || currentUser.uid,
+            eventName: matchedLocalEvent.title,
+            mode: modeLabel,
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            status: 'Present • Verified',
+          });
+          return;
+        }
+
+        if (res.code === 'not_registered') {
+          const msg = `You are not registered for "${matchedLocalEvent.title}". Only registered students can mark attendance.`;
+          if (modeLabel === 'Gate OTP') setOtpError('Not registered for this event');
+          showErrorPopup('Not Registered for This Event', msg);
+          return;
+        }
+
+        const errMsg = res.error || 'Invalid or expired verification code.';
+        if (modeLabel === 'Gate OTP') setOtpError(errMsg);
+        showErrorPopup('Verification Failed', errMsg);
+        return;
+      }
+
+      // Cross-device backend verification (when OTP was generated on staff's device)
+      const token = apiClient.getToken();
+      if (token && !token.startsWith('geohub_jwt_mock_')) {
+        setIsVerifying(true);
+        try {
+          const serverRes = await apiClient.checkInWithOtp({
+            otp: cleanCode,
+            eventId: explicitEventId,
+            qrPayload,
+          });
+          refreshCloudData?.().catch(() => {});
+          setOtpError(null);
+          showSuccessPopup({
+            userName: serverRes.attendee_name || currentUser.name,
+            userRoll: currentUser.rollNo || currentUser.uid,
+            eventName: serverRes.event_title,
+            mode: modeLabel,
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            status: 'Present • Verified',
+          });
+          return;
+        } catch (err: any) {
+          const detail = String(err?.message || 'Invalid or expired OTP');
+          const isUnregistered = detail.toLowerCase().includes('not registered');
+          if (modeLabel === 'Gate OTP') {
+            setOtpError(isUnregistered ? 'Not registered for this event' : detail);
+            setOtpDigits([]);
+          }
+          showErrorPopup(
+            isUnregistered ? 'Not Registered for This Event' : 'Verification Failed',
+            detail
+          );
+          return;
+        } finally {
+          setIsVerifying(false);
+        }
+      }
+
+      const fallbackMsg = 'Invalid or expired verification code for active events.';
+      if (modeLabel === 'Gate OTP') {
+        setOtpError('Invalid or expired OTP');
+        setOtpDigits([]);
+      } else {
+        showErrorPopup('Invalid QR or OTP', fallbackMsg);
+      }
+    },
+    [events, currentUser, markAttendanceWithOtp, refreshCloudData, showErrorPopup, showSuccessPopup]
+  );
+
+  // Process Scanned QR Payload (from Live Camera or Uploaded Image)
+  const processQrPayload = useCallback(
+    async (payload: string) => {
+      const text = (payload || '').trim();
+      if (!text || scanLockRef.current) return;
+      scanLockRef.current = true;
+
+      try {
+        // 1. JSON QR payload: { eventId, otp }
+        if (text.startsWith('{')) {
+          try {
+            const parsed = JSON.parse(text);
+            if (parsed?.eventId && parsed?.otp) {
+              await executeOtpCheckIn(String(parsed.otp), 'QR Scan', String(parsed.eventId), text);
+              return;
+            }
+          } catch {
+            // Fall through to standard parsers
+          }
+        }
+
+        // 2. GEO-EVENT:<eventId>:<otp>
+        if (text.startsWith('GEO-EVENT:')) {
+          const parts = text.split(':');
+          const eventId = parts[1]?.trim();
+          const code = parts[2]?.trim();
+          if (eventId && code) {
+            await executeOtpCheckIn(code, 'QR Scan', eventId, text);
+            return;
+          }
+        }
+
+        // 3. GEO-PASS:<eventId>:<issuerUid>:<seed>:<rollNo>:<otp?>
+        if (text.startsWith('GEO-PASS:')) {
+          const parts = text.split(':');
+          const eventId = parts[1]?.trim();
+          const uid = parts[2]?.trim();
+          const embeddedOtp = parts[5]?.trim();
+          const targetEvent = events.find((e) => e.id === eventId);
+
+          // Event OTP QR check-in when OTP is embedded and either matches active OTP or belongs to staff
+          if (embeddedOtp && eventId) {
+            const isMatchingEventOtp = targetEvent?.entryOtp === embeddedOtp;
+            const isStaffQr = uid && uid !== currentUser.uid && !targetEvent?.registeredUserIds.includes(uid);
+            if (isMatchingEventOtp || isStaffQr || !targetEvent) {
+              await executeOtpCheckIn(embeddedOtp, 'QR Scan', eventId, text);
+              return;
+            }
+          }
+
+          // Staff/Volunteer scanning a Student's Personal Pass QR
+          const resolvedEvent = targetEvent || events[0];
+          const studentUser = users.find(
+            (u) => u.uid === uid || (parts[4] && u.rollNo?.toLowerCase() === parts[4].toLowerCase())
+          );
+
+          if (!resolvedEvent || !studentUser) {
+            showErrorPopup('Invalid QR Code', 'Unrecognized event or scholar pass.');
+            return;
+          }
+
+          if (!resolvedEvent.registeredUserIds.includes(studentUser.uid)) {
+            showErrorPopup(
+              'Not Registered for This Event',
+              `${studentUser.name} is not registered for "${resolvedEvent.title}". Attendance was not marked.`
+            );
+            return;
+          }
+
+          const existingAtt = attendance.find(
+            (a) => a.eventId === resolvedEvent.id && a.userId === studentUser.uid
+          );
+          if (existingAtt) {
+            showErrorPopup(
+              'Already Checked In',
+              `${studentUser.name} is already marked present for "${resolvedEvent.title}".`
+            );
+            return;
+          }
+
+          const recRes = recordAttendance(resolvedEvent.id, studentUser.uid);
+          if (!recRes.success) {
+            showErrorPopup(
+              recRes.message.toLowerCase().includes('not registered')
+                ? 'Not Registered for This Event'
+                : 'Verification Failed',
+              recRes.message
+            );
+            return;
+          }
+
+          showSuccessPopup({
+            userName: studentUser.name,
+            userRoll: studentUser.rollNo || parts[4] || studentUser.uid,
+            eventName: resolvedEvent.title,
+            mode: 'QR Scan',
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            status: 'Present • Verified',
+          });
+          return;
+        }
+
+        // 4. GEO-MEMBER:<rollOrUid> (turnstile scan against active event)
+        if (text.startsWith('GEO-MEMBER:')) {
+          const ident = text.replace(/^GEO-MEMBER:/i, '').trim();
+          const studentUser = users.find(
+            (u) => u.rollNo?.toLowerCase() === ident.toLowerCase() || u.uid === ident
+          );
+          const resolvedEvent = events.find((e) => e.status === 'live') || events[0];
+          if (!resolvedEvent || !studentUser) {
+            showErrorPopup('Invalid Member Pass', 'Member pass not recognized in club directory.');
+            return;
+          }
+          if (!resolvedEvent.registeredUserIds.includes(studentUser.uid)) {
+            showErrorPopup(
+              'Not Registered for This Event',
+              `${studentUser.name} is not registered for "${resolvedEvent.title}". Attendance was not marked.`
+            );
+            return;
+          }
+          const recRes = recordAttendance(resolvedEvent.id, studentUser.uid);
+          if (!recRes.success) {
+            showErrorPopup('Verification Failed', recRes.message);
+            return;
+          }
+          showSuccessPopup({
+            userName: studentUser.name,
+            userRoll: studentUser.rollNo || ident,
+            eventName: resolvedEvent.title,
+            mode: 'QR Scan',
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            status: 'Present • Verified',
+          });
+          return;
+        }
+
+        // 5. Raw 6-digit numeric QR
+        if (/^\d{6}$/.test(text)) {
+          await executeOtpCheckIn(text, 'QR Scan', undefined, text);
+          return;
+        }
+
+        showErrorPopup('Unrecognized QR Code', 'This QR code is not a valid GeoHub attendance pass.');
+      } finally {
+        if (!popupState) {
+          setTimeout(() => {
+            scanLockRef.current = false;
+          }, 800);
+        }
+      }
+    },
+    [
+      attendance,
+      currentUser.uid,
+      events,
+      executeOtpCheckIn,
+      popupState,
+      recordAttendance,
+      showErrorPopup,
+      showSuccessPopup,
+      users,
+    ]
+  );
+
+  // Real-time dual-tier QR decoder (BarcodeDetector fast-path + jsQR canvas fallback)
   useEffect(() => {
     if (viewMode !== 'scanner' || !cameraActive || !videoRef.current || popupState !== null) return;
-    const windowWithBarcode = window as unknown as {
-      BarcodeDetector?: new (options?: { formats: string[] }) => {
-        detect: (source: ImageBitmapSource) => Promise<Array<{ rawValue: string }>>;
-      };
-    };
 
-    if (!windowWithBarcode.BarcodeDetector) return;
+    if (!scanCanvasRef.current) {
+      scanCanvasRef.current = document.createElement('canvas');
+    }
 
     let active = true;
-    const detector = new windowWithBarcode.BarcodeDetector({ formats: ['qr_code'] });
+    let isDecoding = false;
 
     const interval = setInterval(async () => {
-      if (!active || !videoRef.current || videoRef.current.readyState < 2 || popupState !== null) return;
+      if (!active || isDecoding || scanLockRef.current || !videoRef.current || popupState !== null) {
+        return;
+      }
+      if (videoRef.current.readyState < 2) return;
+
+      isDecoding = true;
       try {
-        const barcodes = await detector.detect(videoRef.current);
-        if (barcodes && barcodes.length > 0 && active) {
-          processQrPayload(barcodes[0].rawValue);
+        const decoded = await decodeQrFromVideoFrame(videoRef.current, scanCanvasRef.current);
+        if (decoded && active) {
+          await processQrPayload(decoded);
         }
       } catch {
-        // Drop frame
+        // Ignore single frame failure
+      } finally {
+        isDecoding = false;
       }
-    }, 450);
+    }, 220);
 
     return () => {
       active = false;
       clearInterval(interval);
     };
-  }, [viewMode, cameraActive, popupState]);
+  }, [viewMode, cameraActive, popupState, processQrPayload]);
 
-  // Process Scanned QR Payload
-  const processQrPayload = (payload: string) => {
-    const text = (payload || '').trim();
-    if (!text) return;
+  // Handle Uploaded QR Image File
+  const handleQrImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
 
-    // Haptic feedback
-    if (typeof navigator !== 'undefined' && navigator.vibrate) {
-      navigator.vibrate([40, 30, 40]);
-    }
-
-    // Check if valid GEO pass
-    const isGeoPass = text.startsWith('GEO-PASS:') || text.startsWith('GEO-MEMBER:');
-    const matchedEvent = events[0] || { id: 'event_01', title: 'GEO FEST 2026: Campus Odyssey' };
-
-    let attendeeName = 'Alex Rivera';
-    let attendeeRoll = '21GEO001';
-
-    if (text.startsWith('GEO-PASS:')) {
-      const parts = text.split(':');
-      const userId = parts[2];
-      const rollNo = parts[4];
-      const user = users.find((u) => u.uid === userId || (rollNo && u.rollNo?.toLowerCase() === rollNo.toLowerCase()));
-      if (user) {
-        attendeeName = user.name;
-        attendeeRoll = user.rollNo || rollNo || '21GEO001';
-      }
-    } else if (text.startsWith('GEO-MEMBER:')) {
-      const roll = text.replace(/^GEO-MEMBER:/i, '').trim();
-      const user = users.find((u) => u.rollNo?.toLowerCase() === roll.toLowerCase() || u.uid === roll);
-      if (user) {
-        attendeeName = user.name;
-        attendeeRoll = user.rollNo || roll;
-      }
-    }
-
-    // Check for explicit invalid payload
-    if (!isGeoPass && !text.includes('GEO') && !text.includes('http') && text.toLowerCase().includes('invalid')) {
-      setPopupErrorMessage('Invalid QR code scanned. Code format is unrecognized.');
-      setPopupState('error');
+    const decoded = await decodeQrFromImageFile(file);
+    if (!decoded) {
+      showErrorPopup(
+        'No QR Code Detected',
+        'Could not detect a clear QR code in that image. Try cropping closer or use the 6-digit OTP.'
+      );
       return;
     }
-
-    // Record attendance if student recognized
-    const studentUser = users.find((u) => u.rollNo?.toLowerCase() === attendeeRoll.toLowerCase()) || users[0];
-    if (studentUser) {
-      recordAttendance(matchedEvent.id, studentUser.uid);
-    }
-
-    setVerifiedData({
-      userName: attendeeName,
-      userRoll: attendeeRoll,
-      eventName: matchedEvent.title,
-      mode: 'QR Scan',
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      status: 'Present • Verified',
-    });
-    setPopupState('success');
+    await processQrPayload(decoded);
   };
 
   // Handle OTP Submission
-  const handleVerifyOtp = () => {
+  const handleVerifyOtp = async () => {
     const code = otpDigits.join('');
-    if (code.length !== 6) return;
-
-    const isValid = VALID_OTPS.includes(code) || events.some((ev) => (ev as any).otp === code || (ev as any).entryOtp === code);
-
-    if (typeof navigator !== 'undefined' && navigator.vibrate) {
-      navigator.vibrate(isValid ? [40, 30, 40] : [80, 50, 80]);
-    }
-
-    if (isValid) {
-      const matchedEvent = events[0] || { id: 'event_01', title: 'GEO FEST 2026: Campus Odyssey' };
-      const studentUser = users[0] || { name: 'Alex Rivera', rollNo: '21GEO001', uid: 'usr_01' };
-
-      recordAttendance(matchedEvent.id, studentUser.uid);
-
-      setVerifiedData({
-        userName: studentUser.name,
-        userRoll: studentUser.rollNo || '21GEO001',
-        eventName: matchedEvent.title,
-        mode: 'Gate OTP',
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        status: 'Present • Verified',
-      });
-      setPopupState('success');
-      setOtpError(null);
-    } else {
-      setOtpError('Invalid OTP');
-      setOtpDigits([]);
-    }
+    if (code.length !== 6 || isVerifying) return;
+    await executeOtpCheckIn(code, 'Gate OTP');
   };
 
   // Handle Keypad Press (Manual submit via Enter button only)
   const handleKeypadPress = (val: string) => {
     if (otpError) setOtpError(null);
     if (otpDigits.length < 6) {
-      setOtpDigits([...otpDigits, val]);
+      setOtpDigits((prev) => [...prev, val]);
     }
   };
 
@@ -236,13 +482,31 @@ export const VolunteerScanView: React.FC = () => {
   const handleKeypadBackspace = () => {
     if (otpError) setOtpError(null);
     if (otpDigits.length > 0) {
-      setOtpDigits(otpDigits.slice(0, -1));
+      setOtpDigits((prev) => prev.slice(0, -1));
     }
   };
 
+  // Keyboard support in OTP view
+  useEffect(() => {
+    if (viewMode !== 'otp' || popupState !== null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (/^[0-9]$/.test(e.key)) {
+        handleKeypadPress(e.key);
+      } else if (e.key === 'Backspace') {
+        handleKeypadBackspace();
+      } else if (e.key === 'Enter' && otpDigits.length === 6) {
+        void executeOtpCheckIn(otpDigits.join(''), 'Gate OTP');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [viewMode, popupState, otpDigits, executeOtpCheckIn]);
+
   // Reset popup
   const handleDismissPopup = () => {
+    scanLockRef.current = false;
     setPopupState(null);
+    setPopupErrorTitle('Verification Failed');
     setPopupErrorMessage('');
     setOtpError(null);
     if (viewMode === 'otp') {
@@ -361,7 +625,7 @@ export const VolunteerScanView: React.FC = () => {
                 lineHeight: 1.4,
               }}
             >
-              Type the 6–digit gate code to confirm this student’s entry.
+              Enter the 6-digit event OTP generated by staff to mark your attendance.
             </p>
           </div>
 
@@ -616,49 +880,23 @@ export const VolunteerScanView: React.FC = () => {
             </button>
           </div>
 
-          {/* Bottom Demo Pill */}
+          {/* Bottom Registration Hint Pill */}
           <div style={{ textAlign: 'center', paddingTop: '8px', flexShrink: 0 }}>
             <div
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '8px',
-                padding: '6px 16px',
+                gap: '6px',
+                padding: '6px 14px',
                 borderRadius: '9999px',
                 border: '1px solid #DAF1DE',
                 backgroundColor: '#F6FBF7',
                 fontSize: '12px',
                 color: '#235347',
+                fontWeight: 600,
               }}
             >
-              <span>Demo:</span>
-              <strong
-                onClick={() => {
-                  setOtpDigits(['1', '2', '3', '4', '5', '6']);
-                }}
-                style={{
-                  cursor: 'pointer',
-                  fontWeight: 700,
-                  color: '#163832',
-                  textDecoration: 'underline',
-                }}
-              >
-                123456
-              </strong>
-              <span>or</span>
-              <strong
-                onClick={() => {
-                  setOtpDigits(['8', '4', '9', '2', '0', '1']);
-                }}
-                style={{
-                  cursor: 'pointer',
-                  fontWeight: 700,
-                  color: '#163832',
-                  textDecoration: 'underline',
-                }}
-              >
-                849201
-              </strong>
+              <span>Requires active registration for the respective event</span>
             </div>
           </div>
         </div>
@@ -739,10 +977,7 @@ export const VolunteerScanView: React.FC = () => {
         <div className="pointer-events-auto flex flex-col items-center">
           {/* Central Square Viewfinder Frame */}
           <div
-            onClick={() => {
-              // Tap-to-simulate for testing or demo without live physical code
-              processQrPayload(`GEO-PASS:${events[0]?.id || 'event_01'}:usr_01:seed:21GEO001`);
-            }}
+            data-testid="qr-viewfinder-frame"
             style={{
               position: 'relative',
               width: '260px',
@@ -754,9 +989,7 @@ export const VolunteerScanView: React.FC = () => {
               alignItems: 'center',
               justifyContent: 'center',
               flexShrink: 0,
-              cursor: 'pointer',
             }}
-            title="Click to simulate scan"
           >
             {/* 4 Sharp White Corner Brackets with refined curve matching mockup */}
             {/* Top-Left */}
@@ -837,57 +1070,119 @@ export const VolunteerScanView: React.FC = () => {
             />
           </div>
 
-          {/* Text Subtitle - Shifted comfortably downward from viewfinder */}
+          {/* Camera status / helper caption */}
           <p
             style={{
-              marginTop: '44px',
+              marginTop: '36px',
+              maxWidth: '300px',
               fontSize: '13.5px',
               fontWeight: 500,
-              color: '#FFFFFF',
+              color: cameraError ? '#DAF1DE' : '#FFFFFF',
               textAlign: 'center',
               letterSpacing: '0.01em',
               userSelect: 'none',
               filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.6))',
             }}
           >
-            Position QR code within the frame to scan
+            {cameraError || 'Position the event or member QR code within the frame to scan'}
           </p>
 
-          {/* Outlined Pill Button "Use OTP" - Added ample breathing space below text */}
-          <button
-            type="button"
-            onClick={() => {
-              setViewMode('otp');
-              setOtpDigits([]);
-            }}
-            style={{
-              marginTop: '22px',
-              border: '2px solid #FFFFFF',
-              borderRadius: '9999px',
-              minWidth: '176px',
-              height: '46px',
-              padding: '0 28px',
-              backgroundColor: 'rgba(255, 255, 255, 0.12)',
-              backdropFilter: 'blur(12px)',
-              WebkitBackdropFilter: 'blur(12px)',
-              color: '#FFFFFF',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '8px',
-              fontSize: '14px',
-              fontWeight: 700,
-              letterSpacing: '0.02em',
-              cursor: 'pointer',
-              userSelect: 'none',
-              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)',
-              transition: 'all 150ms ease',
-            }}
-            className="pressable active:scale-95 hover:bg-white/20 shrink-0"
-          >
-            <KeyRound size={16} strokeWidth={2.2} />
-            <span>Use OTP</span>
-          </button>
+          {/* Action Pill Buttons: Upload QR Image & Use OTP */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleQrImageUpload}
+            data-testid="qr-image-upload-input"
+            style={{ display: 'none' }}
+          />
+          <div className="flex flex-wrap items-center justify-center gap-3" style={{ marginTop: '20px' }}>
+            {cameraError && (
+              <button
+                type="button"
+                onClick={() => setCameraRetryKey((k) => k + 1)}
+                style={{
+                  border: '1.5px solid #8EB69B',
+                  borderRadius: '9999px',
+                  height: '46px',
+                  padding: '0 20px',
+                  backgroundColor: 'rgba(142, 182, 155, 0.2)',
+                  color: '#FFFFFF',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                <RefreshCw size={15} strokeWidth={2.2} />
+                <span>Retry Camera</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              style={{
+                border: '1.5px solid rgba(255, 255, 255, 0.75)',
+                borderRadius: '9999px',
+                height: '46px',
+                padding: '0 20px',
+                backgroundColor: 'rgba(5, 31, 32, 0.65)',
+                backdropFilter: 'blur(12px)',
+                WebkitBackdropFilter: 'blur(12px)',
+                color: '#FFFFFF',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+                fontSize: '13.5px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+              className="pressable active:scale-95 shrink-0"
+            >
+              <ImageUp size={16} strokeWidth={2.2} />
+              <span>Upload QR</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('otp');
+                setOtpDigits([]);
+                setOtpError(null);
+              }}
+              style={{
+                border: '2px solid #FFFFFF',
+                borderRadius: '9999px',
+                minWidth: '150px',
+                height: '46px',
+                padding: '0 24px',
+                backgroundColor: 'rgba(255, 255, 255, 0.14)',
+                backdropFilter: 'blur(12px)',
+                WebkitBackdropFilter: 'blur(12px)',
+                color: '#FFFFFF',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+                fontSize: '14px',
+                fontWeight: 700,
+                letterSpacing: '0.02em',
+                cursor: 'pointer',
+                userSelect: 'none',
+                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)',
+                transition: 'all 150ms ease',
+              }}
+              className="pressable active:scale-95 hover:bg-white/20 shrink-0"
+            >
+              <KeyRound size={16} strokeWidth={2.2} />
+              <span>Use OTP</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -987,14 +1282,14 @@ export const VolunteerScanView: React.FC = () => {
 
             {/* Header */}
             <h2 id="error-popup-title" className="text-xl font-extrabold text-[#051F20] leading-tight">
-              Verification Failed
+              {popupErrorTitle}
             </h2>
             <p className="text-xs font-semibold mt-1.5 px-2" style={{ color: '#D9534F' }}>
               {popupErrorMessage || 'Invalid QR code or incorrect verification code. Please check and try again.'}
             </p>
 
             {/* Action Buttons */}
-            <div className="w-full mt-5 flex flex-col gap-2">
+            <div className="w-full flex flex-col gap-2" style={{ marginTop: '20px' }}>
               <button
                 type="button"
                 onClick={handleDismissPopup}

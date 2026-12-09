@@ -31,6 +31,7 @@ export const MyQrView: React.FC = () => {
     setSelectedEventId,
     setActiveTab,
     showToast,
+    publishEventOtp,
   } = useApp();
 
   const [chosenEventId, setChosenEventId] = useState<string>(() => {
@@ -87,9 +88,7 @@ export const MyQrView: React.FC = () => {
     const timer = setInterval(() => {
       setSecondsLeft((prev) => {
         if (prev <= 1) {
-          setTokenSeed(Date.now().toString(36));
-          setOtp(generateNewOtp());
-          return 20;
+          return 0;
         }
         return prev - 1;
       });
@@ -98,11 +97,22 @@ export const MyQrView: React.FC = () => {
     return () => clearInterval(timer);
   }, [isPopupOpen]);
 
-  const handleOpenQrPopup = () => {
+  useEffect(() => {
+    if (!isPopupOpen || secondsLeft > 0) return;
+    const nextOtp = generateNewOtp();
     setTokenSeed(Date.now().toString(36));
-    setOtp(generateNewOtp());
+    setOtp(nextOtp);
+    setSecondsLeft(20);
+    publishEventOtp(chosenEvent.id, nextOtp, Date.now() + 20_000, 'entry');
+  }, [isPopupOpen, secondsLeft, chosenEvent.id, publishEventOtp]);
+
+  const handleOpenQrPopup = () => {
+    const nextOtp = generateNewOtp();
+    setTokenSeed(Date.now().toString(36));
+    setOtp(nextOtp);
     setSecondsLeft(20);
     setIsPopupOpen(true);
+    publishEventOtp(chosenEvent.id, nextOtp, Date.now() + 20_000, 'entry');
     showToast('OTP Active (20s)', 'success');
   };
 
@@ -111,9 +121,11 @@ export const MyQrView: React.FC = () => {
   };
 
   const handleRefresh = () => {
+    const nextOtp = generateNewOtp();
     setTokenSeed(Date.now().toString(36));
-    setOtp(generateNewOtp());
+    setOtp(nextOtp);
     setSecondsLeft(20);
+    publishEventOtp(chosenEvent.id, nextOtp, Date.now() + 20_000, 'entry');
     showToast('OTP Refreshed (20s)', 'success');
   };
 

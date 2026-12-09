@@ -34,6 +34,7 @@ export const AttendanceOperationScreen: React.FC<AttendanceOperationScreenProps>
     attendance,
     selectedEventId,
     setSelectedEventId,
+    publishEventOtp,
     markAttendanceWithOtp,
     showToast,
   } = useApp();
@@ -91,24 +92,30 @@ export const AttendanceOperationScreen: React.FC<AttendanceOperationScreenProps>
     if (!isPopupOpen) return;
 
     const timer = setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          setTokenSeed(Date.now().toString(36));
-          setOtp(Math.floor(100000 + Math.random() * 900000).toString());
-          return 20;
-        }
-        return prev - 1;
-      });
+      setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
 
     return () => clearInterval(timer);
   }, [isPopupOpen]);
 
-  const handleOpenQrPopup = () => {
+  useEffect(() => {
+    if (!isPopupOpen || secondsLeft > 0 || !chosenEvent?.id) return;
+    const nextOtp = Math.floor(100000 + Math.random() * 900000).toString();
     setTokenSeed(Date.now().toString(36));
-    setOtp(Math.floor(100000 + Math.random() * 900000).toString());
+    setOtp(nextOtp);
+    setSecondsLeft(20);
+    publishEventOtp?.(chosenEvent.id, nextOtp, Date.now() + 20_000, 'entry');
+  }, [isPopupOpen, secondsLeft, chosenEvent?.id, publishEventOtp]);
+
+  const handleOpenQrPopup = () => {
+    const nextOtp = Math.floor(100000 + Math.random() * 900000).toString();
+    setTokenSeed(Date.now().toString(36));
+    setOtp(nextOtp);
     setSecondsLeft(20);
     setIsPopupOpen(true);
+    if (chosenEvent?.id) {
+      publishEventOtp?.(chosenEvent.id, nextOtp, Date.now() + 20_000, 'entry');
+    }
     onLogAudit?.(chosenEvent.title, `Generated attendance turnstile QR and 6-digit OTP token`);
     showToast?.('OTP Active (20s)', 'success');
   };
@@ -118,9 +125,13 @@ export const AttendanceOperationScreen: React.FC<AttendanceOperationScreenProps>
   };
 
   const handleRefreshToken = () => {
+    const nextOtp = Math.floor(100000 + Math.random() * 900000).toString();
     setTokenSeed(Date.now().toString(36));
-    setOtp(Math.floor(100000 + Math.random() * 900000).toString());
+    setOtp(nextOtp);
     setSecondsLeft(20);
+    if (chosenEvent?.id) {
+      publishEventOtp?.(chosenEvent.id, nextOtp, Date.now() + 20_000, 'entry');
+    }
     showToast?.('OTP Refreshed (20s)', 'success');
   };
 

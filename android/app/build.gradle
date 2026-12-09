@@ -11,8 +11,8 @@ android {
         applicationId 'com.club.geohub'
         minSdk 24
         targetSdk 34
-        versionCode 99
-        versionName '1.6.80'
+        versionCode 100
+        versionName '1.6.81'
     }
 
     buildTypes {

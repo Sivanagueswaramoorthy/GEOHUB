@@ -154,6 +154,7 @@ interface AppContextType {
   rejectItem: (id: string, reason: string) => void;
   recordAttendance: (eventId: string, studentId: string) => { success: boolean; message: string; record?: AttendanceRecord };
   overrideAttendance: (recordId: string, newStatus: AttendanceStatus, reason: string) => { success: boolean; message: string };
+  publishEventOtp: (eventId: string, otp: string, expiresAt: number, phase?: 'entry' | 'exit') => void;
   markAttendanceWithOtp: (params: { eventId: string; studentId: string; otp: string; phase?: 'entry' | 'exit' }) => OtpValidationResult;
   addStudentToTeam: (student: Omit<UserModel, 'uid'>) => void;
   updateUserRoleAndTeam: (uid: string, role: UserRole, team?: string, isVolunteer?: boolean, status?: UserStatus) => void;
@@ -647,28 +648,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // 1. Sync Events (Public)
       const liveEvents = await apiClient.getEvents().catch(() => null);
       if (Array.isArray(liveEvents)) {
-        const mappedEvents: EventModel[] = liveEvents.map((e: any): EventModel => ({
-          id: e.id,
-          title: e.title,
-          description: e.description || '',
-          category: e.type || 'Academic',
-          venue: e.venue || 'Campus Auditorium',
-          startDate: e.date_time || new Date().toISOString(),
-          endDate: e.date_time || new Date().toISOString(),
-          status: e.status || 'approved',
-          capacity: 350,
-          registeredUserIds: Array.isArray(e.registered_user_ids) ? e.registered_user_ids : [],
-          volunteerIds: Array.isArray(e.volunteer_user_ids) ? e.volunteer_user_ids : [],
-          assignedScannerUserIds: Array.isArray(e.assigned_scanner_user_ids) ? e.assigned_scanner_user_ids : [],
-          posterUrl: e.poster_url || undefined,
-          geofenceEnabled: Boolean(e.geofence_enabled),
-          geofenceRadiusMeters: e.geofence_radius_meters || 100,
-          cancellationReason: e.cancellation_reason || undefined,
-          budget: Number(e.budget || 0),
-          createdBy: e.created_by || 'SA01',
-          attendanceCount: Number(e.attendance_count || 0),
-        }));
-        setEvents(mappedEvents);
+        setEvents((prev) => {
+          const prevMap = new Map(prev.map((ev) => [ev.id, ev]));
+          return liveEvents.map((e: any): EventModel => {
+            const existing = prevMap.get(e.id);
+            return {
+              id: e.id,
+              title: e.title,
+              description: e.description || '',
+              category: e.type || 'Academic',
+              venue: e.venue || 'Campus Auditorium',
+              startDate: e.date_time || new Date().toISOString(),
+              endDate: e.date_time || new Date().toISOString(),
+              status: e.status || 'approved',
+              capacity: 350,
+              registeredUserIds: Array.isArray(e.registered_user_ids) ? e.registered_user_ids : [],
+              volunteerIds: Array.isArray(e.volunteer_user_ids) ? e.volunteer_user_ids : [],
+              assignedScannerUserIds: Array.isArray(e.assigned_scanner_user_ids) ? e.assigned_scanner_user_ids : [],
+              posterUrl: e.poster_url || undefined,
+              geofenceEnabled: Boolean(e.geofence_enabled),
+              geofenceRadiusMeters: e.geofence_radius_meters || 100,
+              cancellationReason: e.cancellation_reason || undefined,
+              budget: Number(e.budget || 0),
+              createdBy: e.created_by || 'SA01',
+              attendanceCount: Number(e.attendance_count || 0),
+              entryOtp: existing?.entryOtp,
+              exitOtp: existing?.exitOtp,
+              otpExpiresAt: existing?.otpExpiresAt,
+              prevEntryOtp: existing?.prevEntryOtp,
+              prevOtpExpiresAt: existing?.prevOtpExpiresAt,
+            };
+          });
+        });
       }
 
       // 2. Sync Squads & Teams (Public)
@@ -1712,6 +1723,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true, message: 'Updated' };
   };
 
+  const publishEventOtp = (
+    eventId: string,
+    otp: string,
+    expiresAt: number,
+    phase: 'entry' | 'exit' = 'entry'
+  ) => {
+    const cleanOtp = (otp || '').trim();
+    if (!eventId || !cleanOtp) return;
+
+    setEvents((prev) =>
+      prev.map((ev) => {
+        if (ev.id !== eventId) return ev;
+        if (phase === 'exit') {
+          return {
+            ...ev,
+            exitOtp: cleanOtp,
+            otpExpiresAt: expiresAt,
+          };
+        }
+        return {
+          ...ev,
+          prevEntryOtp: ev.entryOtp && ev.entryOtp !== cleanOtp ? ev.entryOtp : ev.prevEntryOtp,
+          prevOtpExpiresAt: ev.entryOtp && ev.entryOtp !== cleanOtp ? Date.now() + 15_000 : ev.prevOtpExpiresAt,
+          entryOtp: cleanOtp,
+          otpExpiresAt: expiresAt,
+        };
+      })
+    );
+
+    const ttlSeconds = Math.max(15, Math.round((expiresAt - Date.now()) / 1000));
+    apiClient.generateEventOtp(eventId, cleanOtp, phase, ttlSeconds).catch(() => {
+      // Offline/local fallback remains active in state
+    });
+  };
+
   const markAttendanceWithOtp = (params: {
     eventId: string;
     studentId: string;
@@ -1734,6 +1780,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       phase: params.phase,
       currentAttendance: existingRec,
       scannerUserId: currentUser.uid,
+      requireRegistration: true,
     });
 
     if (result.valid) {
@@ -1764,6 +1811,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           status: result.status,
         };
         setAttendance((prev) => [newRec, ...prev]);
+      }
+
+      if (targetUser.uid === currentUser.uid) {
+        apiClient.checkInWithOtp({
+          otp: params.otp,
+          eventId: targetEvent.id,
+          phase: params.phase || 'entry',
+        }).catch(() => {});
       }
     }
     return result;
@@ -2813,6 +2868,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         rejectItem,
         recordAttendance,
         overrideAttendance,
+        publishEventOtp,
         markAttendanceWithOtp,
         addStudentToTeam,
         updateUserRoleAndTeam,

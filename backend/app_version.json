@@ -1,12 +1,12 @@
 {
-  "version": "1.6.80",
-  "version_code": 99,
+  "version": "1.6.81",
+  "version_code": 100,
   "apk_filename": "geohub-app.apk",
-  "release_notes": "Rebuilt all popups, modals, and bottom sheets across every role with Forest & Mint UI and true frosted backdrop blur",
+  "release_notes": "Rebuilt Duties & Stations UI, cross-platform jsQR/camera QR scanner with image upload, and registration-gated event OTP/QR attendance verification",
   "download_url": "https://raw.githubusercontent.com/Sivanagueswaramoorthy/GEOHUB/master/geohub-app.apk",
   "min_supported_version": "1.0.0",
   "released_at": "2026-12-09",
-  "file_size_bytes": 10955262,
-  "file_size_mb": "10.45 MB",
-  "sha256": "D5802258590FD531C4E193484DA23504C4D8C372092CACC3DC6836FE007BE032"
+  "file_size_bytes": 11006118,
+  "file_size_mb": "10.50 MB",
+  "sha256": "89319F08DCBCA70C8A6F5D8D153773E5C95D126471DE2BE6CA9BA5CE11A6B970"
 }

@@ -8,9 +8,10 @@ def init_database():
     print("[Init DB] Creating all relational database tables...")
     Base.metadata.create_all(bind=engine)
 
-    # Ensure SQLite schema is up to date with models
+    # Ensure SQLite & MySQL/TiDB schemas are up to date with models
+    from sqlalchemy import text, inspect as sa_inspect
+    inspector = sa_inspect(engine)
     if engine.url.drivername.startswith("sqlite"):
-        from sqlalchemy import text
         with engine.connect() as conn:
             existing_cols = [r[1] for r in conn.execute(text("PRAGMA table_info(users)")).fetchall()]
             cols_to_add = [
@@ -21,11 +22,35 @@ def init_database():
                 ("phone", "VARCHAR(32)"),
                 ("tenure_end", "DATETIME"),
                 ("squad_memberships", "TEXT"),
+                ("is_volunteer", "BOOLEAN"),
+                ("status", "VARCHAR(32)"),
+                ("last_login_at", "DATETIME"),
+                ("last_seen_at", "DATETIME"),
+                ("last_platform", "VARCHAR(32)"),
+                ("last_app_version", "VARCHAR(32)"),
+                ("token_version", "INTEGER"),
             ]
             for col_name, col_type in cols_to_add:
                 if col_name not in existing_cols:
                     conn.execute(text(f"ALTER TABLE users ADD COLUMN {col_name} {col_type}"))
             conn.commit()
+
+    try:
+        event_cols = {c["name"] for c in inspector.get_columns("events")}
+        event_cols_to_add = [
+            ("entry_otp", "VARCHAR(16)"),
+            ("exit_otp", "VARCHAR(16)"),
+            ("otp_expires_at", "DATETIME"),
+            ("prev_entry_otp", "VARCHAR(16)"),
+            ("prev_otp_expires_at", "DATETIME"),
+        ]
+        with engine.connect() as conn:
+            for col_name, col_type in event_cols_to_add:
+                if col_name not in event_cols:
+                    conn.execute(text(f"ALTER TABLE events ADD COLUMN {col_name} {col_type}"))
+            conn.commit()
+    except Exception as e:
+        print(f"[Init DB Warning] events OTP column check skipped: {e}")
 
     print("[Init DB] Tables verified successfully.")
 

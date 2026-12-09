@@ -638,6 +638,49 @@ describe('RBAC Hardened Permissions Matrix & Security Suite', () => {
       expect(validExitRes.status).toBe('Completed');
     });
 
+    it('blocks unregistered student OTP check-in with not_registered when requireRegistration is true', () => {
+      const gatedEvent: EventModel = {
+        ...eventWithGrant,
+        eventType: 'internal',
+        registeredUserIds: ['u_registered_01'],
+        entryOtp: '554433',
+        prevEntryOtp: '112233',
+        prevOtpExpiresAt: Date.now() + 15000,
+        otpExpiresAt: Date.now() + 60000,
+      };
+
+      const unregRes = validateEventOtp({
+        event: gatedEvent,
+        userId: 'u_unregistered_99',
+        otp: '554433',
+        requireRegistration: true,
+      });
+      expect(unregRes.valid).toBe(false);
+      expect(unregRes.code).toBe('not_registered');
+      expect(unregRes.status).toBe('Not marked');
+      expect(unregRes.error).toMatch(/not registered/i);
+
+      const regRes = validateEventOtp({
+        event: gatedEvent,
+        userId: 'u_registered_01',
+        otp: '554433',
+        requireRegistration: true,
+      });
+      expect(regRes.valid).toBe(true);
+      expect(regRes.code).toBe('success');
+      expect(regRes.status).toBe('Completed');
+
+      // Also verifies grace-period previous OTP for a registered user
+      const graceRes = validateEventOtp({
+        event: { ...gatedEvent, registeredUserIds: ['u_registered_02'] },
+        userId: 'u_registered_02',
+        otp: '112233',
+        requireRegistration: true,
+      });
+      expect(graceRes.valid).toBe(true);
+      expect(graceRes.status).toBe('Completed');
+    });
+
     it('enforces read-only roles on events: Treasurer, Promotion, Documentation, and Student', () => {
       expect(isReadOnlyEventsRole('treasurer')).toBe(true);
       expect(isReadOnlyEventsRole('promotion')).toBe(true);
