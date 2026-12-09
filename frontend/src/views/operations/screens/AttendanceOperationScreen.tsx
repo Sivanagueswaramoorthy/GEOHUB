@@ -14,7 +14,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
-import { StatusChip, EmptyState } from '../../../components/shared';
+import { StatusChip, EmptyState, PopupModal } from '../../../components/shared';
 
 export interface AttendanceOperationScreenProps {
   readOnly?: boolean;
@@ -623,94 +623,93 @@ export const AttendanceOperationScreen: React.FC<AttendanceOperationScreenProps>
       </div>
 
       {/* 4) Dynamic QR Code & OTP Modal Popup */}
-      {isPopupOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#051F20]/60 backdrop-blur-md select-none transition-all duration-300 animate-fadeIn"
-          style={{ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Attendance QR Code and OTP"
-        >
-          <div className="w-full max-w-sm bg-white rounded-3xl p-5 border border-[#E2EBE5] shadow-[0_24px_60px_rgba(5,31,32,0.25)] flex flex-col items-center gap-3.5 relative max-h-[92vh] overflow-y-auto no-scrollbar">
-            {/* Modal Header */}
-            <div className="w-full flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#163832] text-white shadow-xs max-w-[240px] truncate">
-                <span className="w-2 h-2 rounded-full bg-[#8EB69B] animate-pulse shrink-0" />
-                <span className="truncate">{chosenEvent.title}</span>
-              </span>
-
-              <button
-                type="button"
-                onClick={handleCloseQrPopup}
-                className="w-8 h-8 rounded-full bg-[#FAFCFA] border border-[#DDE7DF] text-[#163832] flex items-center justify-center hover:bg-[#EAF3EC] active:scale-95 transition-all cursor-pointer touch-target-44"
-                aria-label="Close QR Modal"
-                data-testid="btn-close-qr-modal"
-              >
-                <X size={16} strokeWidth={2.4} />
-              </button>
-            </div>
-
-            {/* Top Center Live Indicator */}
-            <div className="w-full flex items-center justify-center -mt-1">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EAF3EC] border border-[#8EB69B]/50 text-[#163832] text-xs font-bold shadow-xs">
-                <span className="w-2 h-2 rounded-full bg-[#163832] animate-pulse shrink-0" />
-                <span>OTP Active • Refreshes in {secondsLeft}s</span>
-              </div>
-            </div>
-
-            {/* QR Code Frame */}
-            <div className="p-4 rounded-2xl bg-[#FAFCFA] border border-[#E2EBE5] shadow-[0_4px_16px_rgba(5,31,32,0.04)]">
-              <QRCodeSVG
-                value={dynamicQrPayload}
-                size={180}
-                level="H"
-                fgColor="#051F20"
-                bgColor="transparent"
-              />
-            </div>
-
-            {/* 6-Digit OTP Section */}
-            <div className="w-full flex flex-col items-center p-3 rounded-2xl bg-[#FAFCFA] border border-[#E2EBE5] text-center gap-1.5">
-              <span className="text-xs font-bold uppercase tracking-wider text-[#235347]">
-                6-Digit Attendance OTP
-              </span>
-
-              <div className="flex items-center justify-center gap-1.5 my-1">
-                {otp.split('').map((digit, idx) => (
-                  <span
-                    key={idx}
-                    className="w-9 h-11 rounded-xl bg-white border border-[#DDE7DF] shadow-xs flex items-center justify-center text-lg font-bold text-[#051F20] font-mono"
-                  >
-                    {digit}
-                  </span>
-                ))}
-              </div>
-
-              <div className="w-full flex items-center justify-between text-xs pt-1 px-1">
-                <span className="font-semibold text-[#163832]">
-                  Valid: {secondsLeft}s
-                </span>
-                <button
-                  type="button"
-                  onClick={handleRefreshToken}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-[#163832] hover:text-[#051F20] cursor-pointer"
-                >
-                  <RefreshCw size={13} />
-                  <span>Refresh Token</span>
-                </button>
-              </div>
-            </div>
+      <PopupModal
+        isOpen={isPopupOpen}
+        onClose={handleCloseQrPopup}
+        size="sm"
+        headerVariant="bare"
+        showCloseButton={false}
+        ariaLabel="Attendance QR Code and OTP"
+      >
+        <div className="flex flex-col items-center gap-3.5">
+          {/* Modal Header */}
+          <div className="w-full flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#163832] text-white shadow-xs max-w-[240px] truncate">
+              <span className="w-2 h-2 rounded-full bg-[#8EB69B] animate-pulse shrink-0" />
+              <span className="truncate">{chosenEvent.title}</span>
+            </span>
 
             <button
               type="button"
               onClick={handleCloseQrPopup}
-              className="w-full h-11 rounded-full bg-[#163832] text-white text-xs font-bold hover:bg-[#0B2B26] active:scale-[0.98] transition-all cursor-pointer"
+              className="geohub-popup-close-btn"
+              aria-label="Close QR Modal"
+              data-testid="btn-close-qr-modal"
             >
-              Done
+              <X size={18} strokeWidth={2.2} />
             </button>
           </div>
+
+          {/* Top Center Live Indicator */}
+          <div className="w-full flex items-center justify-center">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#DAF1DE] border border-[#8EB69B] text-[#163832] text-xs font-bold shadow-xs">
+              <span className="w-2 h-2 rounded-full bg-[#163832] animate-pulse shrink-0" />
+              <span>OTP Active • Refreshes in {secondsLeft}s</span>
+            </div>
+          </div>
+
+          {/* QR Code Frame */}
+          <div className="p-4 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE] shadow-[0_4px_16px_rgba(5,31,32,0.04)]">
+            <QRCodeSVG
+              value={dynamicQrPayload}
+              size={180}
+              level="H"
+              fgColor="#051F20"
+              bgColor="transparent"
+            />
+          </div>
+
+          {/* 6-Digit OTP Section */}
+          <div className="w-full flex flex-col items-center p-3 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE] text-center gap-1.5">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#235347]">
+              6-Digit Attendance OTP
+            </span>
+
+            <div className="flex items-center justify-center gap-1.5 my-1">
+              {otp.split('').map((digit, idx) => (
+                <span
+                  key={idx}
+                  className="w-9 h-11 rounded-xl bg-white border border-[#DAF1DE] shadow-xs flex items-center justify-center text-lg font-bold text-[#051F20] font-mono"
+                >
+                  {digit}
+                </span>
+              ))}
+            </div>
+
+            <div className="w-full flex items-center justify-between text-xs pt-1 px-1">
+              <span className="font-semibold text-[#163832]">Valid: {secondsLeft}s</span>
+              <button
+                type="button"
+                onClick={handleRefreshToken}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#163832] cursor-pointer"
+                style={{ minHeight: '44px' }}
+              >
+                <RefreshCw size={13} />
+                <span>Refresh Token</span>
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleCloseQrPopup}
+            className="update-modal-btn-primary w-full"
+            style={{ minHeight: '44px', height: '44px', borderRadius: '9999px' }}
+          >
+            Done
+          </button>
         </div>
-      )}
+      </PopupModal>
     </div>
   );
 };

@@ -11,6 +11,7 @@ import { FacultyFormModal } from '../modals/FacultyFormModal';
 import { StudentFormModal } from '../modals/StudentFormModal';
 import { Toast } from '../ui/Toast';
 import { apiClient } from '../../../api/client';
+import { PopupModal } from '../../../components/shared/PopupModal';
 import {
   Search,
   X,
@@ -356,230 +357,217 @@ export const SuperAdminDesktopStudio: React.FC<SuperAdminDesktopStudioProps> = (
       {/* ========================================================================= */}
       {/* 3. Global ⌘K Quick Command Palette Modal                                  */}
       {/* ========================================================================= */}
-      {isSearchOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4 bg-[#051F20]/50 backdrop-blur-sm"
-        >
-          <div className="bg-white rounded-3xl border border-[#DAF1DE] shadow-2xl max-w-xl w-full p-4 overflow-hidden">
-            {/* Search Input Bar */}
-            <div className="flex items-center gap-3 px-3 py-2 border-b border-[#DAF1DE]">
-              <Search size={18} className="text-[#235347]" />
-              <input
-                type="text"
-                autoFocus
-                placeholder="Type a command or jump to screen... (e.g. team, ping, lock)"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full text-xs font-semibold text-[#051F20] placeholder-[#235347]/50 focus:outline-hidden"
-              />
-              <button
-                type="button"
-                onClick={() => setIsSearchOpen(false)}
-                className="w-7 h-7 rounded-full bg-[#DAF1DE]/60 hover:bg-[#DAF1DE] text-[#051F20] flex items-center justify-center cursor-pointer"
-              >
-                <X size={14} />
-              </button>
-            </div>
-
-            {/* Quick Actions List */}
-            <div className="flex flex-col gap-1 py-3 max-h-80 overflow-y-auto">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveView('dashboard');
-                  setIsSearchOpen(false);
-                }}
-                className="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#DAF1DE]/40 text-left transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <LayoutDashboard size={16} className="text-[#235347]" />
-                  <span className="text-xs font-bold text-[#051F20]">Go to Studio Dashboard</span>
-                </div>
-                <ArrowRight size={14} className="text-[#235347]" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveView('team');
-                  setIsSearchOpen(false);
-                }}
-                className="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#DAF1DE]/40 text-left transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <Users size={16} className="text-[#235347]" />
-                  <span className="text-xs font-bold text-[#051F20]">Inspect Your Team Directory</span>
-                </div>
-                <ArrowRight size={14} className="text-[#235347]" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveView('access');
-                  setIsSearchOpen(false);
-                }}
-                className="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#DAF1DE]/40 text-left transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <KeyRound size={16} className="text-[#235347]" />
-                  <span className="text-xs font-bold text-[#051F20]">Open Role Clearance Matrix</span>
-                </div>
-                <ArrowRight size={14} className="text-[#235347]" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setIsSearchOpen(false);
-                  setIsAddStudentOpen(true);
-                }}
-                className="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#DAF1DE]/40 text-left transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <UserPlus size={16} className="text-[#235347]" />
-                  <span className="text-xs font-bold text-[#051F20]">+ Onboard New Scholar</span>
-                </div>
-                <ArrowRight size={14} className="text-[#235347]" />
-              </button>
-
-              <button
-                type="button"
-                onClick={async () => {
-                  setIsSearchOpen(false);
-                  await state.pingDatabase();
-                }}
-                className="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#DAF1DE]/40 text-left transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <RotateCw size={16} className="text-[#235347]" />
-                  <span className="text-xs font-bold text-[#051F20]">Ping TiDB Cloud Latency</span>
-                </div>
-                <span className="text-xs font-mono font-bold text-[#235347]">{state.latencyMs}ms</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setIsSearchOpen(false);
-                  state.toggleFreezeMode();
-                }}
-                className="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-red-50 text-left transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <AlertTriangle size={16} className="text-[#D9534F]" />
-                  <span className="text-xs font-bold text-[#D9534F]">
-                    {state.isFreezeMode ? 'Lift Maintenance Freeze' : 'Activate Maintenance Freeze'}
-                  </span>
-                </div>
-                <ArrowRight size={14} className="text-[#D9534F]" />
-              </button>
-            </div>
-          </div>
+      <PopupModal
+        isOpen={isSearchOpen}
+        onClose={() => setIsSearchOpen(false)}
+        size="lg"
+        align="top"
+        headerVariant="bare"
+        showCloseButton={false}
+        ariaLabel="Quick Command Palette"
+      >
+        {/* Search Input Bar */}
+        <div className="flex items-center gap-3 pb-3 border-b border-[#DAF1DE]">
+          <Search size={18} className="text-[#235347]" />
+          <input
+            type="text"
+            autoFocus
+            placeholder="Type a command or jump to screen... (e.g. team, ping, lock)"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full text-xs font-semibold text-[#051F20]"
+            style={{ outline: 'none' }}
+          />
+          <button
+            type="button"
+            onClick={() => setIsSearchOpen(false)}
+            aria-label="Close command palette"
+            className="geohub-popup-close-btn"
+          >
+            <X size={16} />
+          </button>
         </div>
-      )}
+
+        {/* Quick Actions List */}
+        <div className="flex flex-col gap-1 py-1 overflow-y-auto" style={{ maxHeight: '320px' }}>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveView('dashboard');
+              setIsSearchOpen(false);
+            }}
+            className="flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer"
+            style={{ minHeight: '44px' }}
+          >
+            <div className="flex items-center gap-3">
+              <LayoutDashboard size={16} className="text-[#235347]" />
+              <span className="text-xs font-bold text-[#051F20]">Go to Studio Dashboard</span>
+            </div>
+            <ArrowRight size={14} className="text-[#235347]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveView('team');
+              setIsSearchOpen(false);
+            }}
+            className="flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer"
+            style={{ minHeight: '44px' }}
+          >
+            <div className="flex items-center gap-3">
+              <Users size={16} className="text-[#235347]" />
+              <span className="text-xs font-bold text-[#051F20]">Inspect Your Team Directory</span>
+            </div>
+            <ArrowRight size={14} className="text-[#235347]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveView('access');
+              setIsSearchOpen(false);
+            }}
+            className="flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer"
+            style={{ minHeight: '44px' }}
+          >
+            <div className="flex items-center gap-3">
+              <KeyRound size={16} className="text-[#235347]" />
+              <span className="text-xs font-bold text-[#051F20]">Open Role Clearance Matrix</span>
+            </div>
+            <ArrowRight size={14} className="text-[#235347]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsSearchOpen(false);
+              setIsAddStudentOpen(true);
+            }}
+            className="flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer"
+            style={{ minHeight: '44px' }}
+          >
+            <div className="flex items-center gap-3">
+              <UserPlus size={16} className="text-[#235347]" />
+              <span className="text-xs font-bold text-[#051F20]">+ Onboard New Scholar</span>
+            </div>
+            <ArrowRight size={14} className="text-[#235347]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={async () => {
+              setIsSearchOpen(false);
+              await state.pingDatabase();
+            }}
+            className="flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer"
+            style={{ minHeight: '44px' }}
+          >
+            <div className="flex items-center gap-3">
+              <RotateCw size={16} className="text-[#235347]" />
+              <span className="text-xs font-bold text-[#051F20]">Ping TiDB Cloud Latency</span>
+            </div>
+            <span className="text-xs font-mono font-bold text-[#235347]">{state.latencyMs}ms</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsSearchOpen(false);
+              state.toggleFreezeMode();
+            }}
+            className="flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer"
+            style={{ minHeight: '44px' }}
+          >
+            <div className="flex items-center gap-3">
+              <AlertTriangle size={16} className="text-[#D9534F]" />
+              <span className="text-xs font-bold text-[#D9534F]">
+                {state.isFreezeMode ? 'Lift Maintenance Freeze' : 'Activate Maintenance Freeze'}
+              </span>
+            </div>
+            <ArrowRight size={14} className="text-[#D9534F]" />
+          </button>
+        </div>
+      </PopupModal>
 
       {/* ========================================================================= */}
       {/* 4. Campus Broadcast Push Alert Modal                                      */}
       {/* ========================================================================= */}
-      {isBroadcastOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#051F20]/50 backdrop-blur-sm"
-        >
-          <form
-            onSubmit={handleSendBroadcast}
-            className="bg-white rounded-3xl border border-[#DAF1DE] shadow-2xl max-w-lg w-full p-6"
-          >
-            <div className="flex items-center justify-between pb-4 border-b border-[#DAF1DE]">
-              <div className="flex items-center gap-2">
-                <Megaphone size={18} className="text-[#235347]" />
-                <h3 className="text-base font-bold text-[#051F20]">Campus Broadcast Alert</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsBroadcastOpen(false)}
-                className="w-8 h-8 rounded-full bg-[#DAF1DE]/60 hover:bg-[#DAF1DE] text-[#051F20] flex items-center justify-center cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
+      <PopupModal
+        isOpen={isBroadcastOpen}
+        onClose={() => setIsBroadcastOpen(false)}
+        size="lg"
+        icon={<Megaphone size={20} strokeWidth={2.2} />}
+        title="Campus Broadcast Alert"
+        subtitle="Dispatch an instant push banner to all enrolled student scholars and faculty members."
+      >
+        <form onSubmit={handleSendBroadcast} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-bold text-[#051F20]">Broadcast Headline *</label>
+            <input
+              type="text"
+              required
+              value={broadcastTitle}
+              onChange={(e) => setBroadcastTitle(e.target.value)}
+              placeholder="e.g. Symposium Registration Gate Open"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-[#DAF1DE] text-xs font-medium text-[#051F20]"
+              style={{ minHeight: '44px' }}
+            />
+          </div>
 
-            <div className="flex flex-col gap-4 py-4">
-              <p className="text-xs font-medium text-[#235347]">
-                Dispatch an instant push banner to all enrolled student scholars and faculty members.
-              </p>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-bold text-[#051F20]">Alert Message Body *</label>
+            <textarea
+              required
+              rows={3}
+              value={broadcastMessage}
+              onChange={(e) => setBroadcastMessage(e.target.value)}
+              placeholder="Provide urgent notices or campus updates..."
+              className="w-full px-3.5 py-2.5 rounded-xl border border-[#DAF1DE] text-xs font-medium text-[#051F20] resize-none"
+            />
+          </div>
 
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-bold text-[#051F20]">Broadcast Headline *</label>
-                <input
-                  type="text"
-                  required
-                  value={broadcastTitle}
-                  onChange={(e) => setBroadcastTitle(e.target.value)}
-                  placeholder="e.g. Symposium Registration Gate Open"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#DAF1DE] text-xs font-medium text-[#051F20] focus:outline-hidden focus:border-[#235347]"
-                />
-              </div>
+          <div className="flex items-center gap-4 flex-wrap">
+            <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-[#051F20]">
+              <input
+                type="radio"
+                name="urgency"
+                checked={broadcastUrgency === 'normal'}
+                onChange={() => setBroadcastUrgency('normal')}
+              />
+              <span>Normal Broadcast</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-[#D9534F]">
+              <input
+                type="radio"
+                name="urgency"
+                checked={broadcastUrgency === 'critical'}
+                onChange={() => setBroadcastUrgency('critical')}
+              />
+              <span>Critical High Priority</span>
+            </label>
+          </div>
 
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-bold text-[#051F20]">Alert Message Body *</label>
-                <textarea
-                  required
-                  rows={3}
-                  value={broadcastMessage}
-                  onChange={(e) => setBroadcastMessage(e.target.value)}
-                  placeholder="Provide urgent notices or campus updates..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#DAF1DE] text-xs font-medium text-[#051F20] focus:outline-hidden focus:border-[#235347] resize-none"
-                />
-              </div>
-
-              <div className="flex items-center gap-4">
-                <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-[#051F20]">
-                  <input
-                    type="radio"
-                    name="urgency"
-                    checked={broadcastUrgency === 'normal'}
-                    onChange={() => setBroadcastUrgency('normal')}
-                    className="accent-[#051F20]"
-                  />
-                  <span>Normal Broadcast</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-[#D9534F]">
-                  <input
-                    type="radio"
-                    name="urgency"
-                    checked={broadcastUrgency === 'critical'}
-                    onChange={() => setBroadcastUrgency('critical')}
-                    className="accent-[#D9534F]"
-                  />
-                  <span>Critical High Priority</span>
-                </label>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#DAF1DE]">
-              <button
-                type="button"
-                onClick={() => setIsBroadcastOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-[#235347] hover:bg-[#DAF1DE]/40 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={isSendingBroadcast}
-                className="px-4 py-2 rounded-xl bg-[#051F20] hover:bg-[#163832] text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50"
-              >
-                {isSendingBroadcast ? 'Dispatching...' : 'Dispatch Broadcast'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+          <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#DAF1DE]">
+            <button
+              type="button"
+              onClick={() => setIsBroadcastOpen(false)}
+              className="px-4 py-2 rounded-xl text-xs font-bold text-[#235347] border border-[#DAF1DE] bg-white cursor-pointer"
+              style={{ minHeight: '44px' }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSendingBroadcast}
+              className="px-4 py-2 rounded-xl bg-[#051F20] text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50"
+              style={{ minHeight: '44px' }}
+            >
+              {isSendingBroadcast ? 'Dispatching...' : 'Dispatch Broadcast'}
+            </button>
+          </div>
+        </form>
+      </PopupModal>
 
       {/* ========================================================================= */}
       {/* 5. Onboarding Modals                                                      */}

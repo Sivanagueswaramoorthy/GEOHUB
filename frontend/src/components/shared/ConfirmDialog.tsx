@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useState, useEffect } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { PillButton } from './PillButton';
+import { PopupModal } from './PopupModal';
 
 export interface ConfirmDialogProps {
   isOpen: boolean;
@@ -34,7 +34,12 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (!isOpen) {
+      setReason('');
+      setError(null);
+    }
+  }, [isOpen]);
 
   const handleConfirm = () => {
     if (requireReason && !reason.trim()) {
@@ -46,64 +51,18 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     onConfirm(reason);
   };
 
-  const dialogContent = (
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[#051F20]/60 backdrop-blur-md select-none transition-all duration-300"
-      style={{ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-sm rounded-[24px] bg-white p-6 shadow-[0_20px_50px_rgba(5,31,32,0.22)] border border-[#DAF1DE]"
-        style={{ borderRadius: '24px' }}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-      >
-        <div className="flex items-center gap-3 mb-3">
-          <div
-            className="flex items-center justify-center w-10 h-10 rounded-full shrink-0"
-            style={{
-              backgroundColor: isDangerActive ? 'rgba(217, 83, 79, 0.12)' : '#DAF1DE',
-              color: isDangerActive ? '#D9534F' : '#163832',
-              border: isDangerActive ? '1px solid rgba(217, 83, 79, 0.3)' : '1px solid #DAF1DE',
-            }}
-          >
-            <AlertTriangle size={18} strokeWidth={2.2} />
-          </div>
-          <h3 className="font-bold text-base text-[#051F20] leading-tight">
-            {title}
-          </h3>
-        </div>
-
-        <p className="text-xs text-[#235347] font-medium leading-relaxed mb-4">
-          {message}
-        </p>
-
-        {requireReason && (
-          <div className="flex flex-col gap-1.5 mb-4">
-            <textarea
-              value={reason}
-              onChange={(e) => {
-                setReason(e.target.value);
-                if (error) setError(null);
-              }}
-              placeholder={reasonPlaceholder}
-              rows={3}
-              className="w-full p-3 rounded-2xl border border-[#DAF1DE] text-xs text-[#051F20] placeholder-[#8EB69B] outline-none font-medium focus:border-[#8EB69B] resize-none"
-              style={{ borderRadius: '16px' }}
-            />
-            {error && (
-              <span className="text-xs font-semibold text-[#D9534F]">{error}</span>
-            )}
-          </div>
-        )}
-
-        <div className="flex items-center justify-end gap-2.5">
-          <PillButton
-            variant="ghost"
-            size="sm"
-            onClick={onClose}
-          >
+  return (
+    <PopupModal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="sm"
+      layer="confirm"
+      headerVariant="bare"
+      showCloseButton={false}
+      ariaLabel={title}
+      footer={
+        <div className="flex items-center justify-end gap-2.5 w-full">
+          <PillButton variant="ghost" size="sm" onClick={onClose}>
             {cancelLabel}
           </PillButton>
           <PillButton
@@ -114,14 +73,80 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             {confirmLabel}
           </PillButton>
         </div>
+      }
+    >
+      <div className="flex items-center gap-3">
+        <div
+          className="flex items-center justify-center shrink-0"
+          style={{
+            width: '42px',
+            height: '42px',
+            borderRadius: '9999px',
+            backgroundColor: isDangerActive ? 'rgba(217, 83, 79, 0.12)' : '#DAF1DE',
+            color: isDangerActive ? '#D9534F' : '#163832',
+            border: isDangerActive ? '1px solid rgba(217, 83, 79, 0.35)' : '1px solid #8EB69B',
+          }}
+        >
+          <AlertTriangle size={18} strokeWidth={2.2} />
+        </div>
+        <h3
+          style={{
+            margin: 0,
+            fontSize: '16px',
+            lineHeight: '22px',
+            fontWeight: 700,
+            color: '#051F20',
+          }}
+        >
+          {title}
+        </h3>
       </div>
-    </div>
-  );
 
-  if (typeof document !== 'undefined') {
-    return createPortal(dialogContent, document.body);
-  }
-  return dialogContent;
+      <p
+        style={{
+          margin: 0,
+          fontSize: '13px',
+          lineHeight: '20px',
+          fontWeight: 500,
+          color: '#235347',
+        }}
+      >
+        {message}
+      </p>
+
+      {requireReason && (
+        <div className="flex flex-col gap-1.5">
+          <textarea
+            value={reason}
+            onChange={(e) => {
+              setReason(e.target.value);
+              if (error) setError(null);
+            }}
+            placeholder={reasonPlaceholder}
+            rows={3}
+            style={{
+              width: '100%',
+              padding: '12px',
+              borderRadius: '16px',
+              border: '1px solid #DAF1DE',
+              backgroundColor: '#F6FBF7',
+              fontSize: '13px',
+              lineHeight: '18px',
+              color: '#051F20',
+              fontWeight: 500,
+              resize: 'none',
+              outline: 'none',
+            }}
+          />
+          {error && (
+            <span style={{ fontSize: '12px', lineHeight: '16px', fontWeight: 600, color: '#D9534F' }}>
+              {error}
+            </span>
+          )}
+        </div>
+      )}
+    </PopupModal>
+  );
 };
 
 export default ConfirmDialog;

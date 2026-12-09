@@ -1,5 +1,7 @@
 import React, { useEffect, useRef } from 'react';
-import { X, ShieldCheck, Shield, Users2, FileText, DollarSign, Megaphone, UserCheck } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { X, ShieldCheck } from 'lucide-react';
+import { acquireBodyScrollLock } from '../../components/shared/PopupModal';
 import { UserModel } from '../../types';
 import {
   demoSuperAdmin,
@@ -56,6 +58,7 @@ export const DemoRolesSheet: React.FC<DemoRolesSheetProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    const releaseScroll = acquireBodyScrollLock();
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -65,14 +68,18 @@ export const DemoRolesSheet: React.FC<DemoRolesSheetProps> = ({
     };
 
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      releaseScroll();
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  return (
+  const sheetNode = (
     <div
-      className="sheet-backdrop"
+      className="sheet-backdrop geohub-sheet-backdrop"
+      data-desktop-centered="true"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isAuthenticating) onClose();
       }}
@@ -80,8 +87,10 @@ export const DemoRolesSheet: React.FC<DemoRolesSheetProps> = ({
       aria-modal="true"
       aria-labelledby="demo-roles-title"
     >
-      <div className="sheet-panel" ref={panelRef} style={{ maxWidth: '520px' }}>
-        <div className="sheet-drag-handle" aria-hidden="true" />
+      <div className="sheet-panel geohub-sheet-panel" ref={panelRef} style={{ maxWidth: '520px' }}>
+        <div className="sheet-drag-handle geohub-sheet-handle-row" aria-hidden="true">
+          <div className="geohub-sheet-handle" />
+        </div>
 
         <div className="sheet-header">
           <div>
@@ -111,7 +120,7 @@ export const DemoRolesSheet: React.FC<DemoRolesSheetProps> = ({
           </button>
         </div>
 
-        <div className="demo-roles-grid">
+        <div className="demo-roles-grid geohub-sheet-body">
           {DEMO_PERSONAS.map((persona) => (
             <button
               key={persona.id}
@@ -156,4 +165,8 @@ export const DemoRolesSheet: React.FC<DemoRolesSheetProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body
+    ? createPortal(sheetNode, document.body)
+    : sheetNode;
 };

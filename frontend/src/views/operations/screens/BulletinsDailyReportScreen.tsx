@@ -11,7 +11,7 @@ import {
   Newspaper,
   Clock,
 } from 'lucide-react';
-import { AnimatedNumber, EmptyState } from '../../../components/shared';
+import { AnimatedNumber, EmptyState, PopupModal } from '../../../components/shared';
 import { useApp } from '../../../context/AppContext';
 
 export interface BulletinItem {
@@ -245,89 +245,80 @@ export const BulletinsDailyReportScreen: React.FC<BulletinsDailyReportScreenProp
       </div>
 
       {/* Compose Bulletin Modal */}
-      {showComposeModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#051F20]/60 backdrop-blur-md select-none transition-all duration-300"
-          style={{ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
-        >
-          <div className="w-full max-w-lg bg-white rounded-3xl p-5 sm:p-6 shadow-2xl border border-[#DAF1DE] space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-[#051F20] text-base">
-                Draft Official Bulletin
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowComposeModal(false)}
-                className="w-8 h-8 rounded-full bg-[#F6FBF7] text-[#235347] hover:bg-[#DAF1DE] flex items-center justify-center cursor-pointer text-xs font-bold"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleComposeSubmit} className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-[#051F20] mb-1">
-                  Bulletin Title
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Turnstile Attendance Recap & Auditorium Safety Clearance"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#051F20] mb-1">
-                  Classification / Category
-                </label>
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value as any)}
-                  className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
-                >
-                  <option value="Daily Report">Daily Report</option>
-                  <option value="Urgent Clearance">Urgent Clearance</option>
-                  <option value="General Circular">General Circular</option>
-                  <option value="Press Briefing">Press Briefing</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#051F20] mb-1">
-                  Bulletin Text / Executive Summary
-                </label>
-                <textarea
-                  rows={4}
-                  required
-                  placeholder="Enter official briefing text..."
-                  value={content}
-                  onChange={(e) => setContent(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowComposeModal(false)}
-                  className="h-10 px-4 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#235347] hover:bg-[#F6FBF7] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="h-10 px-5 rounded-xl bg-[#163832] text-white text-xs font-bold hover:bg-[#0B2B26] active:scale-95 cursor-pointer"
-                >
-                  Publish Bulletin
-                </button>
-              </div>
-            </form>
+      <PopupModal
+        isOpen={showComposeModal}
+        onClose={() => setShowComposeModal(false)}
+        size="lg"
+        icon={<FileText size={20} strokeWidth={2.2} />}
+        title="Draft Official Bulletin"
+        subtitle="Publish an official chapter report or press dispatch"
+      >
+        <form onSubmit={handleComposeSubmit} className="space-y-3">
+          <div>
+            <label className="block text-xs font-semibold text-[#051F20] mb-1">
+              Bulletin Title
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Turnstile Attendance Recap & Auditorium Safety Clearance"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
+              style={{ minHeight: '44px' }}
+            />
           </div>
-        </div>
-      )}
+
+          <div>
+            <label className="block text-xs font-semibold text-[#051F20] mb-1">
+              Classification / Category
+            </label>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as any)}
+              className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
+              style={{ minHeight: '44px' }}
+            >
+              <option value="Daily Report">Daily Report</option>
+              <option value="Urgent Clearance">Urgent Clearance</option>
+              <option value="General Circular">General Circular</option>
+              <option value="Press Briefing">Press Briefing</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#051F20] mb-1">
+              Bulletin Text / Executive Summary
+            </label>
+            <textarea
+              rows={4}
+              required
+              placeholder="Enter official briefing text..."
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#DAF1DE]">
+            <button
+              type="button"
+              onClick={() => setShowComposeModal(false)}
+              className="update-modal-btn-secondary"
+              style={{ flex: '0 0 auto' }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="update-modal-btn-primary"
+              style={{ flex: '0 0 auto' }}
+            >
+              Publish Bulletin
+            </button>
+          </div>
+        </form>
+      </PopupModal>
     </div>
   );
 };

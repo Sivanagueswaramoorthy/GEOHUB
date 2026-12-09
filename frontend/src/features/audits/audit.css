@@ -715,10 +715,10 @@
 .audit-dialog-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 100;
-  background-color: rgba(15, 23, 42, 0.55);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  z-index: 10025;
+  background-color: rgba(5, 31, 32, 0.58);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -792,13 +792,19 @@
 }
 
 .audit-dialog-close-btn {
-  background: none;
-  border: none;
-  color: #8EB69B;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  background: #F6FBF7;
+  border: 1px solid #DAF1DE;
+  color: #235347;
   cursor: pointer;
-  padding: 0.25rem;
-  border-radius: 6px;
-  transition: color 0.15s ease;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s ease, background-color 0.15s ease;
 }
 
 .audit-dialog-close-btn:hover {

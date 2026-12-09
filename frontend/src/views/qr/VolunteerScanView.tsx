@@ -9,6 +9,7 @@ import {
   KeyRound,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { PopupModal } from '../../components/shared';
 
 export interface VerifiedAttendeeData {
   userName: string;
@@ -903,14 +904,15 @@ export const VolunteerScanView: React.FC = () => {
 
     if (popupState === 'success' && verifiedData) {
       return (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="success-popup-title"
-          className="fixed inset-0 z-50 bg-[#051F20]/60 backdrop-blur-md select-none transition-all duration-300 flex items-center justify-center p-4 animate-fadeIn"
-          style={{ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
+        <PopupModal
+          isOpen={true}
+          onClose={handleDismissPopup}
+          size="sm"
+          headerVariant="bare"
+          showCloseButton={false}
+          titleId="success-popup-title"
         >
-          <div className="bg-white border border-[#DAF1DE] rounded-3xl p-6 shadow-2xl max-w-sm w-full flex flex-col items-center text-center animate-scaleUp">
+          <div className="flex flex-col items-center text-center">
             {/* Green Success Check Icon */}
             <div className="w-16 h-16 rounded-full bg-[#DAF1DE] border-2 border-[#8EB69B] flex items-center justify-center text-[#163832] mb-3 shadow-md">
               <CheckCircle2 size={36} strokeWidth={2.5} />
@@ -940,7 +942,7 @@ export const VolunteerScanView: React.FC = () => {
               </div>
               <div className="flex items-center justify-between text-xs font-semibold pt-1 border-t border-[#DAF1DE]">
                 <span className="text-[#235347]">Status:</span>
-                <span className="px-2 py-0.5 rounded-full text-[12px] font-extrabold bg-[#DAF1DE] text-[#163832] border border-[#8EB69B]">
+                <span className="px-2 py-0.5 rounded-full text-xs font-extrabold bg-[#DAF1DE] text-[#163832] border border-[#8EB69B]">
                   {verifiedData.status}
                 </span>
               </div>
@@ -950,27 +952,36 @@ export const VolunteerScanView: React.FC = () => {
             <button
               type="button"
               onClick={handleDismissPopup}
-              className="w-full mt-5 py-3 rounded-full bg-[#163832] hover:bg-[#235347] text-white font-bold text-sm shadow-md transition-all active:scale-95 touch-target-44 cursor-pointer"
+              className="update-modal-btn-primary w-full mt-5"
+              style={{ minHeight: '44px', height: '44px', borderRadius: '9999px' }}
             >
               Done
             </button>
           </div>
-        </div>
+        </PopupModal>
       );
     }
 
     if (popupState === 'error') {
       return (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="error-popup-title"
-          className="fixed inset-0 z-50 bg-[#051F20]/60 backdrop-blur-md select-none transition-all duration-300 flex items-center justify-center p-4 animate-fadeIn"
-          style={{ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
+        <PopupModal
+          isOpen={true}
+          onClose={handleDismissPopup}
+          size="sm"
+          headerVariant="bare"
+          showCloseButton={false}
+          titleId="error-popup-title"
         >
-          <div className="bg-white border border-[#DAF1DE] rounded-3xl p-6 shadow-2xl max-w-sm w-full flex flex-col items-center text-center animate-scaleUp">
+          <div className="flex flex-col items-center text-center">
             {/* Red Alert Icon */}
-            <div className="w-16 h-16 rounded-full bg-rose-50 border-2 border-rose-300 flex items-center justify-center text-rose-600 mb-3 shadow-md">
+            <div
+              className="w-16 h-16 rounded-full flex items-center justify-center mb-3 shadow-md"
+              style={{
+                backgroundColor: 'rgba(217, 83, 79, 0.12)',
+                border: '2px solid rgba(217, 83, 79, 0.45)',
+                color: '#D9534F',
+              }}
+            >
               <AlertCircle size={36} strokeWidth={2.5} />
             </div>
 
@@ -978,7 +989,7 @@ export const VolunteerScanView: React.FC = () => {
             <h2 id="error-popup-title" className="text-xl font-extrabold text-[#051F20] leading-tight">
               Verification Failed
             </h2>
-            <p className="text-xs font-semibold text-rose-600 mt-1.5 px-2">
+            <p className="text-xs font-semibold mt-1.5 px-2" style={{ color: '#D9534F' }}>
               {popupErrorMessage || 'Invalid QR code or incorrect verification code. Please check and try again.'}
             </p>
 
@@ -987,7 +998,8 @@ export const VolunteerScanView: React.FC = () => {
               <button
                 type="button"
                 onClick={handleDismissPopup}
-                className="w-full py-3 rounded-full bg-[#163832] hover:bg-[#235347] text-white font-bold text-sm shadow-md transition-all active:scale-95 touch-target-44 cursor-pointer"
+                className="update-modal-btn-primary w-full"
+                style={{ minHeight: '44px', height: '44px', borderRadius: '9999px' }}
               >
                 Try Again
               </button>
@@ -999,7 +1011,8 @@ export const VolunteerScanView: React.FC = () => {
                     handleDismissPopup();
                     setViewMode('otp');
                   }}
-                  className="w-full py-2.5 rounded-full bg-[#DAF1DE] text-[#051F20] font-bold text-xs hover:bg-[#8EB69B]/30 transition-all touch-target-44 cursor-pointer"
+                  className="w-full py-2.5 rounded-full bg-[#DAF1DE] text-[#051F20] font-bold text-xs transition-all touch-target-44 cursor-pointer"
+                  style={{ minHeight: '44px' }}
                 >
                   Switch to OTP Entry
                 </button>
@@ -1010,14 +1023,15 @@ export const VolunteerScanView: React.FC = () => {
                     handleDismissPopup();
                     setViewMode('scanner');
                   }}
-                  className="w-full py-2.5 rounded-full bg-[#DAF1DE] text-[#051F20] font-bold text-xs hover:bg-[#8EB69B]/30 transition-all touch-target-44 cursor-pointer"
+                  className="w-full py-2.5 rounded-full bg-[#DAF1DE] text-[#051F20] font-bold text-xs transition-all touch-target-44 cursor-pointer"
+                  style={{ minHeight: '44px' }}
                 >
                   Return to Scanner
                 </button>
               )}
             </div>
           </div>
-        </div>
+        </PopupModal>
       );
     }
 

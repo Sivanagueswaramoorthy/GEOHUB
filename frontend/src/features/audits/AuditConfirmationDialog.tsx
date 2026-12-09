@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { ShieldCheck, X, AlertTriangle, Check } from 'lucide-react';
 import { AuditRecord } from './audit.types';
+import { acquireBodyScrollLock } from '../../components/shared/PopupModal';
 
 interface AuditConfirmationDialogProps {
   isOpen: boolean;
@@ -19,9 +21,10 @@ export const AuditConfirmationDialog: React.FC<AuditConfirmationDialogProps> = (
 }) => {
   const confirmBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  // Focus management & Escape key listener
+  // Focus management, scroll lock & Escape key listener
   useEffect(() => {
     if (!isOpen) return;
+    const releaseScroll = acquireBodyScrollLock();
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -37,12 +40,13 @@ export const AuditConfirmationDialog: React.FC<AuditConfirmationDialogProps> = (
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       clearTimeout(timer);
+      releaseScroll();
     };
   }, [isOpen, onCancel]);
 
   if (!isOpen) return null;
 
-  return (
+  const dialogNode = (
     <div
       className="audit-dialog-backdrop"
       role="dialog"
@@ -144,4 +148,8 @@ export const AuditConfirmationDialog: React.FC<AuditConfirmationDialogProps> = (
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body
+    ? createPortal(dialogNode, document.body)
+    : dialogNode;
 };

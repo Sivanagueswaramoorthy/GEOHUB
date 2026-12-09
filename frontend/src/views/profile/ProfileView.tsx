@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { createPortal } from 'react-dom';
 import {
   Mail,
   Phone,
@@ -38,6 +37,7 @@ import { useApp } from '../../context/AppContext';
 import {
   ConfirmDialog,
   getRoleBadgeLabel,
+  PopupModal,
 } from '../../components/shared';
 import { apiClient } from '../../api/client';
 import { APP_VERSION, APP_VERSION_CODE } from '../../config/version';
@@ -1160,367 +1160,314 @@ export const ProfileView: React.FC = () => {
       />
 
       {/* Clean Change Password Modal (Opens only when Change Password is clicked) */}
-      {isChangePasswordModalOpen && typeof document !== 'undefined' && createPortal(
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[#051F20]/60 backdrop-blur-md select-none transition-all duration-300"
-          style={{ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
-          onClick={() => {
-            if (!isUpdatingPassword) {
-              setIsChangePasswordModalOpen(false);
-              setPasswordError(null);
-            }
-          }}
-          role="presentation"
-        >
+      <PopupModal
+        isOpen={isChangePasswordModalOpen}
+        onClose={() => {
+          if (!isUpdatingPassword) {
+            setIsChangePasswordModalOpen(false);
+            setPasswordError(null);
+          }
+        }}
+        dismissible={!isUpdatingPassword}
+        size="md"
+        icon={<KeyRound size={18} strokeWidth={2.2} />}
+        title="Change Password"
+        subtitle="Update your scholar credentials securely"
+        titleId="modal-change-password-title"
+      >
+        {/* Error Notification */}
+        {passwordError && (
           <div
-            className="w-full max-w-md bg-white rounded-3xl border border-[#DAF1DE] p-5 sm:p-6 shadow-[0_16px_48px_rgba(5,31,32,0.2)] flex flex-col gap-4 animate-in fade-in zoom-in-95 relative"
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="modal-change-password-title"
+            role="alert"
+            className="flex items-start gap-2 p-3 rounded-2xl text-xs font-semibold"
+            style={{
+              backgroundColor: 'rgba(217, 83, 79, 0.12)',
+              border: '1px solid rgba(217, 83, 79, 0.35)',
+              color: '#D9534F',
+            }}
           >
-            {/* Modal Header */}
-            <div className="flex items-start justify-between pb-3 border-b border-[#DAF1DE]">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#DAF1DE] flex items-center justify-center text-[#163832]">
-                  <KeyRound size={18} strokeWidth={2.2} />
-                </div>
-                <div>
-                  <h3
-                    id="modal-change-password-title"
-                    className="text-base font-extrabold text-[#051F20] tracking-tight"
-                  >
-                    Change Password
-                  </h3>
-                  <p className="text-xs font-semibold text-[#235347]">
-                    Update your scholar credentials securely
-                  </p>
-                </div>
+            <AlertCircle size={16} className="shrink-0 mt-0.5" />
+            <span>{passwordError}</span>
+          </div>
+        )}
+
+        {/* Success Notification */}
+        {passwordSuccess && (
+          <div
+            role="status"
+            className="flex items-start gap-2 p-3 rounded-2xl border border-[#8EB69B] text-[#163832] text-xs font-bold"
+            style={{ backgroundColor: '#DAF1DE' }}
+          >
+            <CheckCircle2 size={16} className="shrink-0 mt-0.5 text-[#163832]" />
+            <span>{passwordSuccess}</span>
+          </div>
+        )}
+
+        <form onSubmit={handlePasswordChangeSubmit} className="flex flex-col gap-4">
+          {/* Current Password Field */}
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="profile-old-password"
+              className="text-xs font-bold text-[#051F20]"
+            >
+              Current / Old Password
+            </label>
+            <div className="relative flex items-center">
+              <div
+                className="pointer-events-none flex items-center justify-center text-[#235347]"
+                style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }}
+                aria-hidden="true"
+              >
+                <Lock size={17} strokeWidth={2.2} />
               </div>
+              <input
+                id="profile-old-password"
+                name="oldPassword"
+                type={showOldPassword ? 'text' : 'password'}
+                value={oldPassword}
+                onChange={(e) => {
+                  setOldPassword(e.target.value);
+                  if (passwordError) setPasswordError(null);
+                }}
+                placeholder="Enter current password"
+                style={{ paddingLeft: '46px', paddingRight: '46px', minHeight: '48px' }}
+                className="w-full h-12 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE] text-xs font-semibold text-[#051F20] outline-none transition-all"
+                autoComplete="current-password"
+              />
               <button
                 type="button"
-                onClick={() => {
-                  if (!isUpdatingPassword) {
-                    setIsChangePasswordModalOpen(false);
-                    setPasswordError(null);
-                  }
-                }}
-                className="w-8 h-8 rounded-full bg-[#F6FBF7] border border-[#DAF1DE] flex items-center justify-center text-[#235347] hover:bg-[#DAF1DE] hover:text-[#051F20] transition-colors cursor-pointer"
-                aria-label="Close dialog"
+                onClick={() => setShowOldPassword((prev) => !prev)}
+                style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)' }}
+                className="p-1.5 rounded-lg text-[#235347] transition-colors cursor-pointer"
+                aria-label={showOldPassword ? 'Hide current password' : 'Show current password'}
               >
-                <X size={16} strokeWidth={2.2} />
+                {showOldPassword ? <EyeOff size={17} strokeWidth={2.2} /> : <Eye size={17} strokeWidth={2.2} />}
               </button>
             </div>
-
-            {/* Error Notification */}
-            {passwordError && (
-              <div
-                role="alert"
-                className="flex items-start gap-2 p-3 rounded-2xl bg-rose-50 border border-rose-200 text-[#D9534F] text-xs font-semibold animate-in fade-in"
-              >
-                <AlertCircle size={16} className="shrink-0 mt-0.5" />
-                <span>{passwordError}</span>
-              </div>
-            )}
-
-            {/* Success Notification */}
-            {passwordSuccess && (
-              <div
-                role="status"
-                className="flex items-start gap-2 p-3 rounded-2xl bg-[#DAF1DE]/70 border border-[#8EB69B] text-[#163832] text-xs font-bold animate-in fade-in"
-              >
-                <CheckCircle2 size={16} className="shrink-0 mt-0.5 text-[#163832]" />
-                <span>{passwordSuccess}</span>
-              </div>
-            )}
-
-            <form onSubmit={handlePasswordChangeSubmit} className="flex flex-col gap-4">
-              {/* Current Password Field */}
-              <div className="flex flex-col gap-1.5">
-                <label
-                  htmlFor="profile-old-password"
-                  className="text-xs font-bold text-[#051F20]"
-                >
-                  Current / Old Password
-                </label>
-                <div className="relative flex items-center">
-                  <div
-                    className="pointer-events-none flex items-center justify-center text-[#235347]/70"
-                    style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }}
-                    aria-hidden="true"
-                  >
-                    <Lock size={17} strokeWidth={2.2} />
-                  </div>
-                  <input
-                    id="profile-old-password"
-                    name="oldPassword"
-                    type={showOldPassword ? 'text' : 'password'}
-                    value={oldPassword}
-                    onChange={(e) => {
-                      setOldPassword(e.target.value);
-                      if (passwordError) setPasswordError(null);
-                    }}
-                    placeholder="Enter current password"
-                    style={{ paddingLeft: '46px', paddingRight: '46px' }}
-                    className="w-full h-12 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE] focus:border-[#163832] focus:bg-white focus:ring-2 focus:ring-[#163832]/10 text-xs font-semibold text-[#051F20] outline-hidden placeholder:text-[#8EB69B] transition-all"
-                    autoComplete="current-password"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowOldPassword((prev) => !prev)}
-                    style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)' }}
-                    className="p-1.5 rounded-lg text-[#235347] hover:bg-[#DAF1DE]/60 hover:text-[#051F20] transition-colors cursor-pointer"
-                    aria-label={showOldPassword ? 'Hide current password' : 'Show current password'}
-                  >
-                    {showOldPassword ? <EyeOff size={17} strokeWidth={2.2} /> : <Eye size={17} strokeWidth={2.2} />}
-                  </button>
-                </div>
-              </div>
-
-              {/* New Password Field */}
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="profile-new-password"
-                    className="text-xs font-bold text-[#051F20]"
-                  >
-                    New Password
-                  </label>
-                  {newPassword && (
-                    <span
-                      className="text-xs font-bold px-2 py-0.5 rounded-full"
-                      style={{
-                        color: getPasswordStrength(newPassword).color,
-                        backgroundColor: '#DAF1DE',
-                      }}
-                    >
-                      {getPasswordStrength(newPassword).label}
-                    </span>
-                  )}
-                </div>
-                <div className="relative flex items-center">
-                  <div
-                    className="pointer-events-none flex items-center justify-center text-[#235347]/70"
-                    style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }}
-                    aria-hidden="true"
-                  >
-                    <KeyRound size={17} strokeWidth={2.2} />
-                  </div>
-                  <input
-                    id="profile-new-password"
-                    name="newPassword"
-                    type={showNewPassword ? 'text' : 'password'}
-                    value={newPassword}
-                    onChange={(e) => {
-                      setNewPassword(e.target.value);
-                      if (passwordError) setPasswordError(null);
-                    }}
-                    placeholder="Enter new password (min. 8 chars)"
-                    style={{ paddingLeft: '46px', paddingRight: '46px' }}
-                    className="w-full h-12 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE] focus:border-[#163832] focus:bg-white focus:ring-2 focus:ring-[#163832]/10 text-xs font-semibold text-[#051F20] outline-hidden placeholder:text-[#8EB69B] transition-all"
-                    autoComplete="new-password"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowNewPassword((prev) => !prev)}
-                    style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)' }}
-                    className="p-1.5 rounded-lg text-[#235347] hover:bg-[#DAF1DE]/60 hover:text-[#051F20] transition-colors cursor-pointer"
-                    aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
-                  >
-                    {showNewPassword ? <EyeOff size={17} strokeWidth={2.2} /> : <Eye size={17} strokeWidth={2.2} />}
-                  </button>
-                </div>
-                {/* Strength Meter Bar */}
-                {newPassword && (
-                  <div className="w-full h-1.5 rounded-full bg-[#DAF1DE] overflow-hidden mt-0.5">
-                    <div
-                      className="h-full rounded-full transition-all duration-300"
-                      style={{
-                        width: getPasswordStrength(newPassword).width,
-                        backgroundColor: getPasswordStrength(newPassword).color,
-                      }}
-                    />
-                  </div>
-                )}
-                <span className="text-xs text-[#235347] font-medium pl-0.5">
-                  At least 8 characters with letters & numbers
-                </span>
-              </div>
-
-              {/* Confirm New Password Field */}
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="profile-confirm-password"
-                    className="text-xs font-bold text-[#051F20]"
-                  >
-                    Confirm New Password
-                  </label>
-                  {confirmPassword && newPassword === confirmPassword && (
-                    <span className="text-xs font-bold text-[#163832] bg-[#DAF1DE] px-2 py-0.5 rounded-full flex items-center gap-1">
-                      <Check size={11} strokeWidth={3} />
-                      Passwords match
-                    </span>
-                  )}
-                </div>
-                <div className="relative flex items-center">
-                  <div
-                    className="pointer-events-none flex items-center justify-center text-[#235347]/70"
-                    style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }}
-                    aria-hidden="true"
-                  >
-                    <KeyRound size={17} strokeWidth={2.2} />
-                  </div>
-                  <input
-                    id="profile-confirm-password"
-                    name="confirmPassword"
-                    type={showConfirmPassword ? 'text' : 'password'}
-                    value={confirmPassword}
-                    onChange={(e) => {
-                      setConfirmPassword(e.target.value);
-                      if (passwordError) setPasswordError(null);
-                    }}
-                    placeholder="Re-enter new password"
-                    style={{ paddingLeft: '46px', paddingRight: '46px' }}
-                    className="w-full h-12 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE] focus:border-[#163832] focus:bg-white focus:ring-2 focus:ring-[#163832]/10 text-xs font-semibold text-[#051F20] outline-hidden placeholder:text-[#8EB69B] transition-all"
-                    autoComplete="new-password"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmPassword((prev) => !prev)}
-                    style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)' }}
-                    className="p-1.5 rounded-lg text-[#235347] hover:bg-[#DAF1DE]/60 hover:text-[#051F20] transition-colors cursor-pointer"
-                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-                  >
-                    {showConfirmPassword ? <EyeOff size={17} strokeWidth={2.2} /> : <Eye size={17} strokeWidth={2.2} />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Modal Footer Action Buttons */}
-              <div className="flex items-center gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsChangePasswordModalOpen(false);
-                    setPasswordError(null);
-                  }}
-                  className="h-11 px-4 rounded-2xl bg-[#F6FBF7] hover:bg-[#DAF1DE] text-[#235347] font-bold text-xs transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isUpdatingPassword}
-                  className="flex-1 h-11 rounded-2xl bg-[#163832] hover:bg-[#235347] text-white font-bold text-xs flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer shadow-[0_4px_14px_rgba(22,56,50,0.2)] disabled:opacity-60 disabled:cursor-not-allowed"
-                  aria-label="Update Account Password"
-                >
-                  {isUpdatingPassword ? (
-                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  ) : (
-                    <>
-                      <ShieldCheck size={16} strokeWidth={2.2} />
-                      <span>Update Password</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
           </div>
-        </div>,
-        document.body
-      )}
 
-      {/* High-Brightness Dynamic QR Chapter Pass Centered Modal */}
-      {isQrModalOpen && typeof document !== 'undefined' && createPortal(
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[#051F20]/60 backdrop-blur-md select-none transition-all duration-300"
-          style={{ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
-          onClick={() => setIsQrModalOpen(false)}
-          role="presentation"
-        >
-          <div
-            className="w-full max-w-sm bg-white rounded-3xl border border-[#DAF1DE] p-6 shadow-2xl flex flex-col items-center text-center relative"
-            style={{
-              background:
-                'radial-gradient(circle at 50% 0%, rgba(218, 241, 222, 0.45) 0%, rgba(255, 255, 255, 1) 75%), #FFFFFF',
-            }}
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="qr-modal-title"
-          >
-            {/* Close button at top right */}
-            <button
-              type="button"
-              onClick={() => setIsQrModalOpen(false)}
-              className="absolute top-4 right-4 w-9 h-9 rounded-full bg-[#F6FBF7] border border-[#DAF1DE] flex items-center justify-center text-[#235347] hover:text-[#051F20] active:scale-95 transition-all cursor-pointer"
-              aria-label="Close pass modal"
-            >
-              <X size={18} strokeWidth={2.2} />
-            </button>
-
-            {/* Header */}
-            <div className="w-12 h-12 rounded-2xl bg-[#DAF1DE] flex items-center justify-center text-[#163832] mb-2 shadow-xs">
-              <QrCode size={24} strokeWidth={2.2} />
+          {/* New Password Field */}
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between">
+              <label
+                htmlFor="profile-new-password"
+                className="text-xs font-bold text-[#051F20]"
+              >
+                New Password
+              </label>
+              {newPassword && (
+                <span
+                  className="text-xs font-bold px-2 py-0.5 rounded-full"
+                  style={{
+                    color: getPasswordStrength(newPassword).color,
+                    backgroundColor: '#DAF1DE',
+                  }}
+                >
+                  {getPasswordStrength(newPassword).label}
+                </span>
+              )}
             </div>
-            <h3 id="qr-modal-title" className="text-lg font-extrabold text-[#051F20]">
-              Chapter Gate Pass
-            </h3>
-            <p className="text-xs font-semibold text-[#235347] mt-0.5">
-              Present to Management Squad scanner
-            </p>
-
-            {/* High-Contrast QR Code */}
-            <div className="my-4 p-4 bg-white rounded-2xl border-2 border-[#163832] shadow-sm flex items-center justify-center">
-              <QRCodeSVG
-                value={qrToken}
-                size={180}
-                level="H"
-                fgColor="#051F20"
-                bgColor="#FFFFFF"
-                includeMargin={false}
+            <div className="relative flex items-center">
+              <div
+                className="pointer-events-none flex items-center justify-center text-[#235347]"
+                style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }}
+                aria-hidden="true"
+              >
+                <KeyRound size={17} strokeWidth={2.2} />
+              </div>
+              <input
+                id="profile-new-password"
+                name="newPassword"
+                type={showNewPassword ? 'text' : 'password'}
+                value={newPassword}
+                onChange={(e) => {
+                  setNewPassword(e.target.value);
+                  if (passwordError) setPasswordError(null);
+                }}
+                placeholder="Enter new password (min. 8 chars)"
+                style={{ paddingLeft: '46px', paddingRight: '46px', minHeight: '48px' }}
+                className="w-full h-12 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE] text-xs font-semibold text-[#051F20] outline-none transition-all"
+                autoComplete="new-password"
               />
+              <button
+                type="button"
+                onClick={() => setShowNewPassword((prev) => !prev)}
+                style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)' }}
+                className="p-1.5 rounded-lg text-[#235347] transition-colors cursor-pointer"
+                aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
+              >
+                {showNewPassword ? <EyeOff size={17} strokeWidth={2.2} /> : <Eye size={17} strokeWidth={2.2} />}
+              </button>
             </div>
+            {/* Strength Meter Bar */}
+            {newPassword && (
+              <div className="w-full h-1.5 rounded-full bg-[#DAF1DE] overflow-hidden mt-0.5">
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{
+                    width: getPasswordStrength(newPassword).width,
+                    backgroundColor: getPasswordStrength(newPassword).color,
+                  }}
+                />
+              </div>
+            )}
+            <span className="text-xs text-[#235347] font-medium pl-0.5">
+              At least 8 characters with letters &amp; numbers
+            </span>
+          </div>
 
-            {/* Countdown Badge */}
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#DAF1DE] text-[#163832] text-xs font-bold shadow-xs">
-              <Sparkles size={13} className="text-[#163832]" />
-              <span>Refreshes in {secondsLeft} seconds</span>
+          {/* Confirm New Password Field */}
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between">
+              <label
+                htmlFor="profile-confirm-password"
+                className="text-xs font-bold text-[#051F20]"
+              >
+                Confirm New Password
+              </label>
+              {confirmPassword && newPassword === confirmPassword && (
+                <span className="text-xs font-bold text-[#163832] bg-[#DAF1DE] px-2 py-0.5 rounded-full flex items-center gap-1">
+                  <Check size={12} strokeWidth={3} />
+                  Passwords match
+                </span>
+              )}
             </div>
+            <div className="relative flex items-center">
+              <div
+                className="pointer-events-none flex items-center justify-center text-[#235347]"
+                style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }}
+                aria-hidden="true"
+              >
+                <KeyRound size={17} strokeWidth={2.2} />
+              </div>
+              <input
+                id="profile-confirm-password"
+                name="confirmPassword"
+                type={showConfirmPassword ? 'text' : 'password'}
+                value={confirmPassword}
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value);
+                  if (passwordError) setPasswordError(null);
+                }}
+                placeholder="Re-enter new password"
+                style={{ paddingLeft: '46px', paddingRight: '46px', minHeight: '48px' }}
+                className="w-full h-12 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE] text-xs font-semibold text-[#051F20] outline-none transition-all"
+                autoComplete="new-password"
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword((prev) => !prev)}
+                style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)' }}
+                className="p-1.5 rounded-lg text-[#235347] transition-colors cursor-pointer"
+                aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+              >
+                {showConfirmPassword ? <EyeOff size={17} strokeWidth={2.2} /> : <Eye size={17} strokeWidth={2.2} />}
+              </button>
+            </div>
+          </div>
 
-            {/* Copyable Token Chip */}
+          {/* Modal Footer Action Buttons */}
+          <div className="flex items-center gap-2 pt-3 border-t border-[#DAF1DE]">
             <button
               type="button"
-              onClick={() => handleCopy('token', qrToken)}
-              className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F6FBF7] border border-[#DAF1DE] hover:border-[#8EB69B] active:scale-95 text-xs font-mono font-bold text-[#051F20] transition-colors cursor-pointer"
-              title="Copy authentication token"
+              onClick={() => {
+                setIsChangePasswordModalOpen(false);
+                setPasswordError(null);
+              }}
+              className="update-modal-btn-secondary"
+              style={{ flex: '0 0 auto' }}
             >
-              <span className="truncate max-w-[200px]">{qrToken}</span>
-              {copiedKey === 'token' ? (
-                <Check size={13} className="text-[#163832]" />
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isUpdatingPassword}
+              className="update-modal-btn-primary flex-1"
+              aria-label="Update Account Password"
+            >
+              {isUpdatingPassword ? (
+                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
               ) : (
-                <Copy size={13} className="text-[#8EB69B]" />
+                <>
+                  <ShieldCheck size={16} strokeWidth={2.2} />
+                  <span>Update Password</span>
+                </>
               )}
             </button>
-
-            {/* Ledger Disclaimer */}
-            <p className="text-xs font-medium text-[#235347] mt-3 px-2 leading-relaxed">
-              Dynamic cryptographic token verified against institutional ledger. Single-use gate clearance.
-            </p>
-
-            {/* Bottom Done Button */}
-            <button
-              type="button"
-              onClick={() => setIsQrModalOpen(false)}
-              className="w-full mt-4 py-2.5 rounded-xl bg-[#163832] text-white font-bold text-xs shadow-md hover:bg-[#235347] active:scale-95 transition-all cursor-pointer"
-            >
-              Done
-            </button>
           </div>
-        </div>,
-        document.body
-      )}
+        </form>
+      </PopupModal>
+
+      {/* High-Brightness Dynamic QR Chapter Pass Centered Modal */}
+      <PopupModal
+        isOpen={isQrModalOpen}
+        onClose={() => setIsQrModalOpen(false)}
+        size="sm"
+        headerVariant="bare"
+        closeLabel="Close pass modal"
+        titleId="qr-modal-title"
+      >
+        <div className="flex flex-col items-center text-center pt-1">
+          {/* Header */}
+          <div className="w-12 h-12 rounded-2xl bg-[#DAF1DE] flex items-center justify-center text-[#163832] mb-2 shadow-xs">
+            <QrCode size={24} strokeWidth={2.2} />
+          </div>
+          <h3 id="qr-modal-title" className="text-lg font-extrabold text-[#051F20]">
+            Chapter Gate Pass
+          </h3>
+          <p className="text-xs font-semibold text-[#235347] mt-0.5">
+            Present to Management Squad scanner
+          </p>
+
+          {/* High-Contrast QR Code */}
+          <div className="my-4 p-4 bg-white rounded-2xl border-2 border-[#163832] shadow-sm flex items-center justify-center">
+            <QRCodeSVG
+              value={qrToken}
+              size={180}
+              level="H"
+              fgColor="#051F20"
+              bgColor="#FFFFFF"
+              includeMargin={false}
+            />
+          </div>
+
+          {/* Countdown Badge */}
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#DAF1DE] text-[#163832] text-xs font-bold shadow-xs">
+            <Sparkles size={13} className="text-[#163832]" />
+            <span>Refreshes in {secondsLeft} seconds</span>
+          </div>
+
+          {/* Copyable Token Chip */}
+          <button
+            type="button"
+            onClick={() => handleCopy('token', qrToken)}
+            className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F6FBF7] border border-[#DAF1DE] text-xs font-mono font-bold text-[#051F20] transition-colors cursor-pointer"
+            title="Copy authentication token"
+          >
+            <span className="truncate max-w-[200px]">{qrToken}</span>
+            {copiedKey === 'token' ? (
+              <Check size={13} className="text-[#163832]" />
+            ) : (
+              <Copy size={13} className="text-[#8EB69B]" />
+            )}
+          </button>
+
+          {/* Ledger Disclaimer */}
+          <p className="text-xs font-medium text-[#235347] mt-3 px-2 leading-relaxed">
+            Dynamic cryptographic token verified against institutional ledger. Single-use gate clearance.
+          </p>
+
+          {/* Bottom Done Button */}
+          <button
+            type="button"
+            onClick={() => setIsQrModalOpen(false)}
+            className="update-modal-btn-primary w-full mt-4"
+            style={{ minHeight: '44px', height: '44px' }}
+          >
+            Done
+          </button>
+        </div>
+      </PopupModal>
     </div>
   );
 };

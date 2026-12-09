@@ -1,4 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { acquireBodyScrollLock } from '../../components/shared/PopupModal';
 import {
   Image as ImageIcon,
   Video,
@@ -98,6 +100,19 @@ export const GalleryView: React.FC = () => {
     setUploadTitle('');
     setUploadUrl('');
   };
+
+  useEffect(() => {
+    if (!lightboxItem) return;
+    const releaseScroll = acquireBodyScrollLock();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightboxItem(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      releaseScroll();
+    };
+  }, [lightboxItem]);
 
   return (
     <div className="flex flex-col gap-5 select-none animate-fadeIn pb-16">
@@ -279,68 +294,97 @@ export const GalleryView: React.FC = () => {
       )}
 
       {/* 5) Full-Screen Lightbox Viewer */}
-      {lightboxItem && (
-        <div
-          className="fixed inset-0 z-50 bg-[#051F20]/95 backdrop-blur-md flex flex-col items-center justify-between p-4 sm:p-6 animate-fadeIn"
-          onClick={() => setLightboxItem(null)}
-        >
-          {/* Top Bar */}
+      {lightboxItem && (() => {
+        const lightboxNode = (
           <div
-            className="w-full max-w-4xl flex items-center justify-between text-white"
-            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label={lightboxItem.title}
+            data-layer="lightbox"
+            className="geohub-popup-backdrop flex-col justify-between"
+            style={{
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              padding: '20px',
+            }}
+            onClick={() => setLightboxItem(null)}
           >
-            <div className="flex flex-col">
-              <span className="text-xs font-bold text-[#8EB69B]">
-                {lightboxItem.eventTitle || 'Chapter Album'} • {lightboxItem.category.toUpperCase()}
-              </span>
-              <h2 className="text-lg font-bold">{lightboxItem.title}</h2>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setLightboxItem(null)}
-              className="p-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white touch-target-44 cursor-pointer flex items-center justify-center"
-              aria-label="Close Lightbox"
+            {/* Top Bar */}
+            <div
+              className="w-full flex items-center justify-between text-white gap-3"
+              style={{ maxWidth: '896px' }}
+              onClick={(e) => e.stopPropagation()}
             >
-              <X size={20} strokeWidth={2} />
-            </button>
-          </div>
+              <div className="flex flex-col min-w-0">
+                <span className="text-xs font-bold text-[#8EB69B] truncate">
+                  {lightboxItem.eventTitle || 'Chapter Album'} • {lightboxItem.category.toUpperCase()}
+                </span>
+                <h2 className="text-lg font-bold truncate">{lightboxItem.title}</h2>
+              </div>
 
-          {/* Full Screen Image / Video View */}
-          <div
-            className="my-auto max-w-4xl max-h-[75vh] flex items-center justify-center rounded-2xl overflow-hidden shadow-2xl border border-white/10"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <img
-              src={lightboxItem.url}
-              alt={lightboxItem.title}
-              className="max-w-full max-h-[75vh] object-contain"
-            />
-          </div>
-
-          {/* Bottom Caption Bar */}
-          <div
-            className="w-full max-w-4xl p-4 rounded-2xl bg-white/10 text-white flex items-center justify-between backdrop-blur-sm"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex flex-col text-xs">
-              <span>Uploaded by: <strong>{lightboxItem.uploadedByName}</strong></span>
-              <span className="text-[#8EB69B]">High-resolution Chapter Archive Asset</span>
+              <button
+                type="button"
+                onClick={() => setLightboxItem(null)}
+                className="geohub-popup-close-btn"
+                aria-label="Close Lightbox"
+              >
+                <X size={20} strokeWidth={2} />
+              </button>
             </div>
 
-            <PillButton
-              variant="secondary"
-              size="sm"
-              icon={<Download size={14} strokeWidth={1.75} />}
-              onClick={() => {
-                showToast('✓ Media download initiated.');
+            {/* Full Screen Image / Video View */}
+            <div
+              className="flex items-center justify-center rounded-2xl overflow-hidden"
+              style={{
+                maxWidth: '896px',
+                maxHeight: '72vh',
+                border: '1px solid rgba(218, 241, 222, 0.22)',
+                boxShadow: '0 24px 64px rgba(5, 31, 32, 0.5)',
               }}
+              onClick={(e) => e.stopPropagation()}
             >
-              Download
-            </PillButton>
+              <img
+                src={lightboxItem.url}
+                alt={lightboxItem.title}
+                style={{ maxWidth: '100%', maxHeight: '72vh', objectFit: 'contain' }}
+              />
+            </div>
+
+            {/* Bottom Caption Bar */}
+            <div
+              className="w-full p-4 rounded-2xl text-white flex items-center justify-between gap-3 flex-wrap"
+              style={{
+                maxWidth: '896px',
+                backgroundColor: 'rgba(255, 255, 255, 0.12)',
+                border: '1px solid rgba(218, 241, 222, 0.25)',
+                backdropFilter: 'blur(12px)',
+                WebkitBackdropFilter: 'blur(12px)',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex flex-col text-xs">
+                <span>Uploaded by: <strong>{lightboxItem.uploadedByName}</strong></span>
+                <span className="text-[#8EB69B]">High-resolution Chapter Archive Asset</span>
+              </div>
+
+              <PillButton
+                variant="secondary"
+                size="sm"
+                icon={<Download size={14} strokeWidth={1.75} />}
+                onClick={() => {
+                  showToast('✓ Media download initiated.');
+                }}
+              >
+                Download
+              </PillButton>
+            </div>
           </div>
-        </div>
-      )}
+        );
+
+        return typeof document !== 'undefined' && document.body
+          ? createPortal(lightboxNode, document.body)
+          : lightboxNode;
+      })()}
 
       {/* Upload Media BottomSheet (Promotion, Documentation, Faculty only) */}
       <BottomSheet

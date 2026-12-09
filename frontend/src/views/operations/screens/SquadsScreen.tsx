@@ -13,7 +13,7 @@ import {
   UserCheck,
   CheckSquare,
 } from 'lucide-react';
-import { AnimatedNumber, EmptyState } from '../../../components/shared';
+import { AnimatedNumber, EmptyState, PopupModal } from '../../../components/shared';
 import { useApp } from '../../../context/AppContext';
 import { ScholarRecord } from './MemberDirectoryScreen';
 
@@ -230,68 +230,69 @@ export const SquadsScreen: React.FC<SquadsScreenProps> = ({
         </div>
 
         {/* Modal: Enroll Member */}
-        {showAddModal && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#051F20]/60 backdrop-blur-md select-none transition-all duration-300"
-            style={{ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
-          >
-            <div className="w-full max-w-sm bg-white rounded-3xl p-5 border border-[#DAF1DE] shadow-xl space-y-4">
-              <h3 className="font-bold text-[#051F20] text-base">
-                Enroll Member to {squadDef.name}
-              </h3>
-              <form onSubmit={handleEnrollMember} className="space-y-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#051F20] mb-1">
-                    Select Scholar by Roll Number *
-                  </label>
-                  <select
-                    required
-                    value={newMemberRoll}
-                    onChange={(e) => {
-                      const roll = e.target.value;
-                      setNewMemberRoll(roll);
-                      const u = (users || []).find((x) => x.rollNo === roll);
-                      if (u) setNewMemberName(u.name);
-                    }}
-                    className="w-full h-11 px-3.5 rounded-xl border border-[#DAF1DE] bg-[#F6FBF7] text-xs font-bold text-[#051F20] outline-none"
-                    autoFocus
-                  >
-                    <option value="">Choose Roll Number...</option>
-                    {(users || [])
-                      .filter((u) => u.rollNo)
-                      .map((u) => (
-                        <option key={u.uid} value={u.rollNo}>
-                          {u.rollNo} — {u.name} ({u.team || 'Member'})
-                        </option>
-                      ))}
-                  </select>
-                </div>
-
-                {newMemberName && (
-                  <div className="p-2.5 rounded-xl bg-[#DAF1DE]/60 border border-[#8EB69B]/50 flex items-center justify-between text-xs">
-                    <span className="text-[#235347]">Assigning Scholar:</span>
-                    <strong className="text-[#051F20] font-bold">{newMemberName} ({newMemberRoll})</strong>
-                  </div>
-                )}
-                <div className="flex items-center justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowAddModal(false)}
-                    className="px-4 py-2 rounded-xl text-xs font-bold text-[#235347] hover:bg-[#F6FBF7]"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 rounded-xl bg-[#163832] text-white text-xs font-bold hover:bg-[#0B2B26]"
-                  >
-                    Enroll
-                  </button>
-                </div>
-              </form>
+        <PopupModal
+          isOpen={showAddModal}
+          onClose={() => setShowAddModal(false)}
+          size="sm"
+          icon={<Plus size={18} strokeWidth={2.2} />}
+          title={`Enroll Member to ${squadDef.name}`}
+        >
+          <form onSubmit={handleEnrollMember} className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-[#051F20] mb-1">
+                Select Scholar by Roll Number *
+              </label>
+              <select
+                required
+                value={newMemberRoll}
+                onChange={(e) => {
+                  const roll = e.target.value;
+                  setNewMemberRoll(roll);
+                  const u = (users || []).find((x) => x.rollNo === roll);
+                  if (u) setNewMemberName(u.name);
+                }}
+                className="w-full h-11 px-3.5 rounded-xl border border-[#DAF1DE] bg-[#F6FBF7] text-xs font-bold text-[#051F20] outline-none"
+                autoFocus
+              >
+                <option value="">Choose Roll Number...</option>
+                {(users || [])
+                  .filter((u) => u.rollNo)
+                  .map((u) => (
+                    <option key={u.uid} value={u.rollNo}>
+                      {u.rollNo} — {u.name} ({u.team || 'Member'})
+                    </option>
+                  ))}
+              </select>
             </div>
-          </div>
-        )}
+
+            {newMemberName && (
+              <div
+                className="p-2.5 rounded-xl border flex items-center justify-between text-xs"
+                style={{ backgroundColor: '#DAF1DE', borderColor: '#8EB69B' }}
+              >
+                <span className="text-[#235347]">Assigning Scholar:</span>
+                <strong className="text-[#051F20] font-bold">{newMemberName} ({newMemberRoll})</strong>
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#DAF1DE]">
+              <button
+                type="button"
+                onClick={() => setShowAddModal(false)}
+                className="update-modal-btn-secondary"
+                style={{ flex: '0 0 auto' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="update-modal-btn-primary"
+                style={{ flex: '0 0 auto' }}
+              >
+                Enroll
+              </button>
+            </div>
+          </form>
+        </PopupModal>
       </div>
     );
   }

@@ -1,5 +1,7 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { acquireBodyScrollLock } from '../../../components/shared/PopupModal';
 
 export interface BottomSheetProps {
   isOpen: boolean;
@@ -22,6 +24,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    const releaseScroll = acquireBodyScrollLock();
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -30,65 +33,63 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     };
 
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      releaseScroll();
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  return (
+  const sheetNode = (
     <div
-      className="fixed inset-0 z-50 flex items-end lg:items-center justify-center p-0 lg:p-4 select-none animate-fadeIn"
+      className="geohub-sheet-backdrop select-none"
+      data-desktop-centered="true"
       role="dialog"
       aria-modal="true"
+      onClick={onClose}
     >
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity duration-200"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
       {/* Sheet Container */}
       <div
         ref={sheetRef}
-        className="relative z-10 w-full max-w-lg lg:max-w-[480px] bg-white rounded-t-[28px] lg:rounded-[24px] border-t lg:border border-slate-200/90 shadow-2xl flex flex-col overflow-hidden animate-slideUp"
+        className="geohub-sheet-panel"
         style={{
           maxHeight,
-          paddingBottom: 'calc(20px + env(safe-area-inset-bottom, 0px))',
+          paddingBottom: 'calc(16px + env(safe-area-inset-bottom, 0px))',
         }}
+        onClick={(e) => e.stopPropagation()}
       >
         {/* Drag Handle on Mobile */}
         {showHandle && (
-          <div
-            className="w-full pt-3 pb-1 flex justify-center cursor-pointer lg:hidden"
-            onClick={onClose}
-          >
-            <div className="w-12 h-1.5 rounded-full bg-slate-300 hover:bg-slate-400 transition" />
+          <div className="geohub-sheet-handle-row cursor-pointer" onClick={onClose}>
+            <div className="geohub-sheet-handle" />
           </div>
         )}
 
         {/* Optional Header */}
         {title && (
-          <div className="px-5 pt-3 pb-2.5 flex items-center justify-between border-b border-slate-100">
-            <h3 className="text-base font-bold text-slate-900 tracking-tight">{title}</h3>
+          <div className="geohub-sheet-header">
+            <h3 className="geohub-sheet-title truncate">{title}</h3>
             <button
               type="button"
               onClick={onClose}
-              className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              className="geohub-popup-close-btn"
               aria-label="Close sheet"
             >
-              <X size={18} />
+              <X size={18} strokeWidth={2.2} />
             </button>
           </div>
         )}
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto px-5 py-3 space-y-4">
-          {children}
-        </div>
+        <div className="geohub-sheet-body space-y-4">{children}</div>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body
+    ? createPortal(sheetNode, document.body)
+    : sheetNode;
 };
 
 export default BottomSheet;

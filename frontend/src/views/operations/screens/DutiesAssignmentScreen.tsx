@@ -17,7 +17,7 @@ import {
   X,
   UserCheck,
 } from 'lucide-react';
-import { AnimatedNumber, SearchField, EmptyState } from '../../../components/shared';
+import { AnimatedNumber, SearchField, EmptyState, PopupModal } from '../../../components/shared';
 import { useApp } from '../../../context/AppContext';
 import { DEFAULT_SCHOLARS } from './DutiesStationsScreen';
 
@@ -311,171 +311,151 @@ export const DutiesAssignmentScreen: React.FC<DutiesAssignmentScreenProps> = ({
       </div>
 
       {/* 3. CENTER FLOATING MODAL: Assign Duty */}
-      {showAssignModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#051F20]/75 backdrop-blur-md select-none transition-all duration-300 animate-fadeIn overflow-y-auto"
-          style={{ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowAssignModal(false);
-          }}
-        >
-          <div
-            className="w-full max-w-lg bg-white rounded-3xl p-5 sm:p-6 shadow-[0_24px_64px_rgba(5,31,32,0.30)] border border-[#DAF1DE] space-y-3.5 max-h-[88vh] overflow-y-auto flex flex-col"
-            style={{
-              animation: 'geohubModalPopIn 220ms cubic-bezier(0.16, 1, 0.3, 1)',
-            }}
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between pb-2 border-b border-[#DAF1DE]/70">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-[#DAF1DE] text-[#163832] flex items-center justify-center shrink-0">
-                  <Briefcase size={16} strokeWidth={2.4} />
-                </div>
-                <h3 className="font-bold text-[#051F20] text-base">
-                  Assign Duty
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAssignModal(false)}
-                className="w-7 h-7 rounded-full bg-[#F6FBF7] text-[#235347] hover:bg-[#DAF1DE] flex items-center justify-center cursor-pointer text-xs font-bold transition-colors"
-                aria-label="Close"
+      <PopupModal
+        isOpen={showAssignModal}
+        onClose={() => setShowAssignModal(false)}
+        size="lg"
+        icon={<Briefcase size={20} strokeWidth={2.2} />}
+        title="Assign Duty"
+        closeLabel="Close"
+      >
+        <form onSubmit={handleCreateDuty} className="space-y-3">
+          {/* Scholar */}
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-[#235347] uppercase tracking-wider flex items-center gap-1">
+              <UserCheck size={12} />
+              <span>Scholar *</span>
+            </label>
+            <div className="relative">
+              <select
+                required
+                value={newRoll}
+                onChange={(e) => {
+                  const roll = e.target.value;
+                  setNewRoll(roll);
+                  const found = selectableUsers.find((u) => u.rollNo === roll || u.email?.startsWith(roll.toLowerCase()));
+                  if (found) {
+                    setNewAssignee(found.name);
+                    if (found.team) setNewSquad(found.team);
+                  }
+                }}
+                className="w-full pl-3 pr-8 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#051F20] bg-[#F6FBF7] outline-none"
+                style={{ minHeight: '44px', appearance: 'none' }}
               >
-                <X size={15} />
-              </button>
+                <option value="">Choose Scholar...</option>
+                {selectableUsers
+                  .filter((u) => u.rollNo)
+                  .map((u) => (
+                    <option key={u.uid} value={u.rollNo}>
+                      {u.rollNo} — {u.name}
+                    </option>
+                  ))}
+              </select>
+              <ChevronDown
+                size={13}
+                className="absolute right-3 text-[#235347] pointer-events-none"
+                style={{ top: '50%', transform: 'translateY(-50%)' }}
+              />
+            </div>
+          </div>
+
+          {/* Station & Squad */}
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-[#235347] uppercase tracking-wider">
+                Station *
+              </label>
+              <input
+                type="text"
+                required
+                value={newStation}
+                onChange={(e) => setNewStation(e.target.value)}
+                className="w-full px-3 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7] outline-none"
+                style={{ minHeight: '44px' }}
+              />
             </div>
 
-            <form onSubmit={handleCreateDuty} className="space-y-3">
-              {/* Scholar */}
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-[#235347] uppercase tracking-wider flex items-center gap-1">
-                  <UserCheck size={12} />
-                  <span>Scholar *</span>
-                </label>
-                <div className="relative">
-                  <select
-                    required
-                    value={newRoll}
-                    onChange={(e) => {
-                      const roll = e.target.value;
-                      setNewRoll(roll);
-                      const found = selectableUsers.find((u) => u.rollNo === roll || u.email?.startsWith(roll.toLowerCase()));
-                      if (found) {
-                        setNewAssignee(found.name);
-                        if (found.team) setNewSquad(found.team);
-                      }
-                    }}
-                    className="w-full h-9.5 pl-3 pr-8 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#051F20] bg-[#F6FBF7] outline-none focus:border-[#163832] appearance-none"
-                  >
-                    <option value="">Choose Scholar...</option>
-                    {selectableUsers
-                      .filter((u) => u.rollNo)
-                      .map((u) => (
-                        <option key={u.uid} value={u.rollNo}>
-                          {u.rollNo} — {u.name}
-                        </option>
-                      ))}
-                  </select>
-                  <ChevronDown
-                    size={13}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#235347] pointer-events-none"
-                  />
-                </div>
-              </div>
-
-              {/* Station & Squad */}
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-[#235347] uppercase tracking-wider">
-                    Station *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={newStation}
-                    onChange={(e) => setNewStation(e.target.value)}
-                    className="w-full h-9.5 px-3 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7] outline-none focus:border-[#163832]"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-[#235347] uppercase tracking-wider">
-                    Squad
-                  </label>
-                  <div className="relative">
-                    <select
-                      value={newSquad}
-                      onChange={(e) => setNewSquad(e.target.value)}
-                      className="w-full h-9.5 pl-3 pr-8 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#051F20] bg-[#F6FBF7] outline-none focus:border-[#163832] appearance-none"
-                    >
-                      <option value="Management">Management</option>
-                      <option value="Promotion">Promotion</option>
-                      <option value="Treasury">Treasury</option>
-                      <option value="Documentation">Documentation</option>
-                    </select>
-                    <ChevronDown
-                      size={13}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#235347] pointer-events-none"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Quick Duty Chips */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-[#235347] uppercase tracking-wider flex items-center gap-1">
-                  <Briefcase size={12} />
-                  <span>Duty Task *</span>
-                </label>
-
-                <div className="flex flex-wrap gap-1">
-                  {COMMON_DUTIES.map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => setNewTask(d)}
-                      className={`h-6.5 px-2 rounded-lg text-[11px] font-semibold transition-all cursor-pointer border ${
-                        newTask === d
-                          ? 'bg-[#163832] text-white border-[#163832]'
-                          : 'bg-[#F6FBF7] text-[#235347] border-[#DAF1DE] hover:border-[#8EB69B]'
-                      }`}
-                    >
-                      {d}
-                    </button>
-                  ))}
-                </div>
-
-                <input
-                  type="text"
-                  required
-                  placeholder="Task title..."
-                  value={newTask}
-                  onChange={(e) => setNewTask(e.target.value)}
-                  className="w-full h-9.5 px-3 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7] outline-none focus:border-[#163832]"
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-[#235347] uppercase tracking-wider">
+                Squad
+              </label>
+              <div className="relative">
+                <select
+                  value={newSquad}
+                  onChange={(e) => setNewSquad(e.target.value)}
+                  className="w-full pl-3 pr-8 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#051F20] bg-[#F6FBF7] outline-none"
+                  style={{ minHeight: '44px', appearance: 'none' }}
+                >
+                  <option value="Management">Management</option>
+                  <option value="Promotion">Promotion</option>
+                  <option value="Treasury">Treasury</option>
+                  <option value="Documentation">Documentation</option>
+                </select>
+                <ChevronDown
+                  size={13}
+                  className="absolute right-3 text-[#235347] pointer-events-none"
+                  style={{ top: '50%', transform: 'translateY(-50%)' }}
                 />
               </div>
-
-              {/* Action Buttons */}
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#DAF1DE]/70">
-                <button
-                  type="button"
-                  onClick={() => setShowAssignModal(false)}
-                  className="h-10 px-4 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#235347] hover:bg-[#F6FBF7] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="h-10 px-5 rounded-xl bg-[#163832] text-white text-xs font-bold hover:bg-[#0B2B26] active:scale-95 cursor-pointer shadow-xs transition-all flex items-center gap-1.5"
-                >
-                  <CheckCircle2 size={15} />
-                  <span>Deploy Duty</span>
-                </button>
-              </div>
-            </form>
+            </div>
           </div>
-        </div>
-      )}
+
+          {/* Quick Duty Chips */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-[#235347] uppercase tracking-wider flex items-center gap-1">
+              <Briefcase size={12} />
+              <span>Duty Task *</span>
+            </label>
+
+            <div className="flex flex-wrap gap-1.5">
+              {COMMON_DUTIES.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setNewTask(d)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${
+                    newTask === d
+                      ? 'bg-[#163832] text-white border-[#163832]'
+                      : 'bg-[#F6FBF7] text-[#235347] border-[#DAF1DE]'
+                  }`}
+                >
+                  {d}
+                </button>
+              ))}
+            </div>
+
+            <input
+              type="text"
+              required
+              placeholder="Task title..."
+              value={newTask}
+              onChange={(e) => setNewTask(e.target.value)}
+              className="w-full px-3 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7] outline-none"
+              style={{ minHeight: '44px' }}
+            />
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#DAF1DE]">
+            <button
+              type="button"
+              onClick={() => setShowAssignModal(false)}
+              className="update-modal-btn-secondary"
+              style={{ flex: '0 0 auto' }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="update-modal-btn-primary"
+              style={{ flex: '0 0 auto' }}
+            >
+              <CheckCircle2 size={15} />
+              <span>Deploy Duty</span>
+            </button>
+          </div>
+        </form>
+      </PopupModal>
     </div>
   );
 };

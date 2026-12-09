@@ -10,7 +10,7 @@ import {
   Award,
   Calendar,
 } from 'lucide-react';
-import { AnimatedNumber, ConfirmDialog, EmptyState } from '../../../components/shared';
+import { AnimatedNumber, ConfirmDialog, EmptyState, PopupModal } from '../../../components/shared';
 import { canAssignSquadLead } from '../../../core/permissions';
 import { useApp } from '../../../context/AppContext';
 import { ScholarRecord, OFFICIAL_POSTS, OFFICIAL_SQUADS, resolveRoleAndUI, matchPostOption, isSuperAdminAccount } from './MemberDirectoryScreen';
@@ -314,254 +314,246 @@ export const SquadLeadsScreen: React.FC<SquadLeadsScreenProps> = ({
       />
 
       {/* Edit Lead Modal */}
-      {editingLead && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#051F20]/60 backdrop-blur-md select-none transition-all duration-300"
-          style={{ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
-        >
-          <div className="w-full max-w-lg bg-white rounded-3xl p-5 sm:p-6 shadow-2xl border border-[#DAF1DE] space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-[#051F20] text-base">
-                Edit Squad Lead: {editingLead.name}
-              </h3>
+      <PopupModal
+        isOpen={Boolean(editingLead)}
+        onClose={() => setEditingLead(null)}
+        size="lg"
+        icon={<Edit2 size={18} strokeWidth={2.2} />}
+        title={editingLead ? `Edit Squad Lead: ${editingLead.name}` : 'Edit Squad Lead'}
+      >
+        {editingLead && (
+          <form onSubmit={handleSaveEdit} className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-[#051F20] mb-1">
+                Designation / Post
+              </label>
+              <select
+                value={editPost}
+                onChange={(e) => {
+                  setEditPost(e.target.value);
+                  const matched = OFFICIAL_POSTS.find((p) => p.post === e.target.value);
+                  if (matched && matched.post !== 'Member') {
+                    setEditSquad(matched.defaultSquad);
+                  }
+                }}
+                className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#051F20] bg-[#F6FBF7] outline-none"
+                style={{ minHeight: '44px' }}
+              >
+                {OFFICIAL_POSTS.map((opt) => (
+                  <option key={opt.post} value={opt.post}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#051F20] mb-1">
+                Assigned Squad
+              </label>
+              <select
+                value={editSquad}
+                onChange={(e) => setEditSquad(e.target.value)}
+                className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#051F20] bg-[#F6FBF7] outline-none"
+                style={{ minHeight: '44px' }}
+              >
+                {OFFICIAL_SQUADS.map((sq) => (
+                  <option key={sq} value={sq}>
+                    {sq}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Dynamic Role UI Interface Preview */}
+            {(() => {
+              const resolved = resolveRoleAndUI(editPost, editSquad);
+              return (
+                <div
+                  className="p-3 rounded-2xl border flex items-center justify-between gap-2.5"
+                  style={{ backgroundColor: '#DAF1DE', borderColor: '#8EB69B' }}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-white border border-[#8EB69B] flex items-center justify-center text-[#163832] shrink-0">
+                      <Shield size={16} />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-xs font-black text-[#051F20] block truncate">
+                        {resolved.uiTitle}
+                      </span>
+                      <span className="text-xs font-medium text-[#235347] block truncate">
+                        Assigned Clearance: <strong className="font-bold uppercase">{resolved.role}</strong> • Squad: {editSquad}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-[#163832] text-white text-xs font-black uppercase tracking-wider shrink-0">
+                    {resolved.role}
+                  </span>
+                </div>
+              );
+            })()}
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#DAF1DE]">
               <button
                 type="button"
                 onClick={() => setEditingLead(null)}
-                className="w-8 h-8 rounded-full bg-[#F6FBF7] text-[#235347] hover:bg-[#DAF1DE] flex items-center justify-center cursor-pointer text-xs font-bold"
+                className="update-modal-btn-secondary"
+                style={{ flex: '0 0 auto' }}
               >
-                ✕
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="update-modal-btn-primary"
+                style={{ flex: '0 0 auto' }}
+              >
+                Save Changes
               </button>
             </div>
-
-            <form onSubmit={handleSaveEdit} className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-[#051F20] mb-1">
-                  Designation / Post
-                </label>
-                <select
-                  value={editPost}
-                  onChange={(e) => {
-                    setEditPost(e.target.value);
-                    const matched = OFFICIAL_POSTS.find((p) => p.post === e.target.value);
-                    if (matched && matched.post !== 'Member') {
-                      setEditSquad(matched.defaultSquad);
-                    }
-                  }}
-                  className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#051F20] bg-[#F6FBF7] outline-none"
-                >
-                  {OFFICIAL_POSTS.map((opt) => (
-                    <option key={opt.post} value={opt.post}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#051F20] mb-1">
-                  Assigned Squad
-                </label>
-                <select
-                  value={editSquad}
-                  onChange={(e) => setEditSquad(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#051F20] bg-[#F6FBF7] outline-none"
-                >
-                  {OFFICIAL_SQUADS.map((sq) => (
-                    <option key={sq} value={sq}>
-                      {sq}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Dynamic Role UI Interface Preview */}
-              {(() => {
-                const resolved = resolveRoleAndUI(editPost, editSquad);
-                return (
-                  <div className="p-3 rounded-2xl bg-[#DAF1DE]/60 border border-[#8EB69B]/40 flex items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-xl bg-white border border-[#8EB69B]/50 flex items-center justify-center text-[#163832] shrink-0">
-                        <Shield size={16} />
-                      </div>
-                      <div className="min-w-0">
-                        <span className="text-xs font-black text-[#051F20] block truncate">
-                          {resolved.uiTitle}
-                        </span>
-                        <span className="text-xs font-medium text-[#235347] block truncate">
-                          Assigned Clearance: <strong className="font-bold uppercase">{resolved.role}</strong> • Squad: {editSquad}
-                        </span>
-                      </div>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-full bg-[#163832] text-white text-xs font-black uppercase tracking-wider shrink-0">
-                      {resolved.role}
-                    </span>
-                  </div>
-                );
-              })()}
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingLead(null)}
-                  className="h-10 px-4 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#235347] hover:bg-[#F6FBF7] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="h-10 px-5 rounded-xl bg-[#163832] text-white text-xs font-bold hover:bg-[#0B2B26] active:scale-95 cursor-pointer"
-                >
-                  Save Changes
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          </form>
+        )}
+      </PopupModal>
 
       {/* Appoint Modal */}
-      {showAppointModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#051F20]/60 backdrop-blur-md select-none transition-all duration-300"
-          style={{ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
-        >
-          <div className="w-full max-w-lg bg-white rounded-3xl p-5 sm:p-6 shadow-2xl border border-[#DAF1DE] space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-[#051F20] text-base">
-                Appoint New Squad Lead
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowAppointModal(false)}
-                className="w-8 h-8 rounded-full bg-[#F6FBF7] text-[#235347] hover:bg-[#DAF1DE] flex items-center justify-center cursor-pointer text-xs font-bold"
+      <PopupModal
+        isOpen={showAppointModal}
+        onClose={() => setShowAppointModal(false)}
+        size="lg"
+        icon={<Award size={20} strokeWidth={2.2} />}
+        title="Appoint New Squad Lead"
+      >
+        <form onSubmit={handleAppointSubmit} className="space-y-3">
+          <div>
+            <label className="block text-xs font-semibold text-[#051F20] mb-1">
+              Select Scholar by Roll Number *
+            </label>
+            <select
+              required
+              value={appointRoll}
+              onChange={(e) => {
+                const roll = e.target.value;
+                setAppointRoll(roll);
+                const found = (users || []).find((u) => u.rollNo === roll || u.email?.startsWith(roll.toLowerCase()));
+                if (found) {
+                  setAppointName(found.name);
+                  if (found.team) {
+                    setAppointSquad(found.team);
+                    setAppointPost(`${found.team} Lead`);
+                  }
+                }
+              }}
+              className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#051F20] bg-[#F6FBF7] outline-none"
+              style={{ minHeight: '44px' }}
+            >
+              <option value="">Choose Roll Number...</option>
+              {(users || [])
+                .filter((u) => u.rollNo && !isSuperAdminAccount(u))
+                .map((u) => (
+                  <option key={u.uid} value={u.rollNo}>
+                    {u.rollNo} — {u.name} ({u.team || 'Member'})
+                  </option>
+                ))}
+            </select>
+            {appointName && (
+              <div
+                className="mt-1.5 p-2 rounded-lg border flex items-center justify-between text-xs"
+                style={{ backgroundColor: '#DAF1DE', borderColor: '#8EB69B' }}
               >
-                ✕
-              </button>
-            </div>
+                <span className="text-[#235347]">Verified Scholar:</span>
+                <strong className="text-[#051F20] font-bold">{appointName} ({appointRoll})</strong>
+              </div>
+            )}
+          </div>
 
-            <form onSubmit={handleAppointSubmit} className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-[#051F20] mb-1">
-                  Select Scholar by Roll Number *
-                </label>
-                <select
-                  required
-                  value={appointRoll}
-                  onChange={(e) => {
-                    const roll = e.target.value;
-                    setAppointRoll(roll);
-                    const found = (users || []).find((u) => u.rollNo === roll || u.email?.startsWith(roll.toLowerCase()));
-                    if (found) {
-                      setAppointName(found.name);
-                      if (found.team) {
-                        setAppointSquad(found.team);
-                        setAppointPost(`${found.team} Lead`);
-                      }
-                    }
-                  }}
-                  className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#051F20] bg-[#F6FBF7] outline-none"
-                >
-                  <option value="">Choose Roll Number...</option>
-                  {(users || [])
-                    .filter((u) => u.rollNo && !isSuperAdminAccount(u))
-                    .map((u) => (
-                      <option key={u.uid} value={u.rollNo}>
-                        {u.rollNo} — {u.name} ({u.team || 'Member'})
-                      </option>
-                    ))}
-                </select>
-                {appointName && (
-                  <div className="mt-1.5 p-2 rounded-lg bg-[#DAF1DE]/60 border border-[#8EB69B]/50 flex items-center justify-between text-xs">
-                    <span className="text-[#235347]">Verified Scholar:</span>
-                    <strong className="text-[#051F20] font-bold">{appointName} ({appointRoll})</strong>
+          <div>
+            <label className="block text-xs font-semibold text-[#051F20] mb-1">
+              Designation / Appointment Title
+            </label>
+            <select
+              value={appointPost}
+              onChange={(e) => {
+                setAppointPost(e.target.value);
+                const matched = OFFICIAL_POSTS.find((p) => p.post === e.target.value);
+                if (matched && matched.post !== 'Member') {
+                  setAppointSquad(matched.defaultSquad);
+                }
+              }}
+              className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#051F20] bg-[#F6FBF7] outline-none"
+              style={{ minHeight: '44px' }}
+            >
+              {OFFICIAL_POSTS.map((opt) => (
+                <option key={opt.post} value={opt.post}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#051F20] mb-1">
+              Squad
+            </label>
+            <select
+              value={appointSquad}
+              onChange={(e) => setAppointSquad(e.target.value)}
+              className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#051F20] bg-[#F6FBF7] outline-none"
+              style={{ minHeight: '44px' }}
+            >
+              {OFFICIAL_SQUADS.map((sq) => (
+                <option key={sq} value={sq}>
+                  {sq}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Dynamic Role UI Interface Preview */}
+          {(() => {
+            const resolved = resolveRoleAndUI(appointPost, appointSquad);
+            return (
+              <div
+                className="p-3 rounded-2xl border flex items-center justify-between gap-2.5"
+                style={{ backgroundColor: '#DAF1DE', borderColor: '#8EB69B' }}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-white border border-[#8EB69B] flex items-center justify-center text-[#163832] shrink-0">
+                    <Shield size={16} />
                   </div>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#051F20] mb-1">
-                  Designation / Appointment Title
-                </label>
-                <select
-                  value={appointPost}
-                  onChange={(e) => {
-                    setAppointPost(e.target.value);
-                    const matched = OFFICIAL_POSTS.find((p) => p.post === e.target.value);
-                    if (matched && matched.post !== 'Member') {
-                      setAppointSquad(matched.defaultSquad);
-                    }
-                  }}
-                  className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#051F20] bg-[#F6FBF7] outline-none"
-                >
-                  {OFFICIAL_POSTS.map((opt) => (
-                    <option key={opt.post} value={opt.post}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#051F20] mb-1">
-                  Squad
-                </label>
-                <select
-                  value={appointSquad}
-                  onChange={(e) => setAppointSquad(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#051F20] bg-[#F6FBF7] outline-none"
-                >
-                  {OFFICIAL_SQUADS.map((sq) => (
-                    <option key={sq} value={sq}>
-                      {sq}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Dynamic Role UI Interface Preview */}
-              {(() => {
-                const resolved = resolveRoleAndUI(appointPost, appointSquad);
-                return (
-                  <div className="p-3 rounded-2xl bg-[#DAF1DE]/60 border border-[#8EB69B]/40 flex items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-xl bg-white border border-[#8EB69B]/50 flex items-center justify-center text-[#163832] shrink-0">
-                        <Shield size={16} />
-                      </div>
-                      <div className="min-w-0">
-                        <span className="text-xs font-black text-[#051F20] block truncate">
-                          {resolved.uiTitle}
-                        </span>
-                        <span className="text-xs font-medium text-[#235347] block truncate">
-                          Clearance: <strong className="font-bold uppercase">{resolved.role}</strong> • Squad: {appointSquad}
-                        </span>
-                      </div>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-full bg-[#163832] text-white text-xs font-black uppercase tracking-wider shrink-0">
-                      {resolved.role}
+                  <div className="min-w-0">
+                    <span className="text-xs font-black text-[#051F20] block truncate">
+                      {resolved.uiTitle}
+                    </span>
+                    <span className="text-xs font-medium text-[#235347] block truncate">
+                      Clearance: <strong className="font-bold uppercase">{resolved.role}</strong> • Squad: {appointSquad}
                     </span>
                   </div>
-                );
-              })()}
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAppointModal(false)}
-                  className="h-10 px-4 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#235347] hover:bg-[#F6FBF7] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="h-10 px-5 rounded-xl bg-[#163832] text-white text-xs font-bold hover:bg-[#0B2B26] active:scale-95 cursor-pointer"
-                >
-                  Confirm Appointment
-                </button>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-[#163832] text-white text-xs font-black uppercase tracking-wider shrink-0">
+                  {resolved.role}
+                </span>
               </div>
-            </form>
+            );
+          })()}
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#DAF1DE]">
+            <button
+              type="button"
+              onClick={() => setShowAppointModal(false)}
+              className="update-modal-btn-secondary"
+              style={{ flex: '0 0 auto' }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="update-modal-btn-primary"
+              style={{ flex: '0 0 auto' }}
+            >
+              Confirm Appointment
+            </button>
           </div>
-        </div>
-      )}
+        </form>
+      </PopupModal>
     </div>
   );
 };

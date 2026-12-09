@@ -18,6 +18,7 @@ import {
   StatusChip,
   ProgressRing,
   PillButton,
+  PopupModal,
 } from '../../components/shared';
 
 export const MyQrView: React.FC = () => {
@@ -558,133 +559,130 @@ export const MyQrView: React.FC = () => {
       </div>
 
       {/* 4) QR Code & OTP Modal Popup */}
-      {isPopupOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#051F20]/60 backdrop-blur-md select-none transition-all duration-300 animate-fadeIn"
-          style={{ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Attendance QR Code and OTP"
-        >
-          <div
-            className="w-full max-w-sm bg-white rounded-3xl p-5 border border-[#E2EBE5] shadow-[0_24px_60px_rgba(5,31,32,0.25)] flex flex-col items-center animate-scaleUp relative max-h-[92vh] overflow-y-auto no-scrollbar gap-3"
-          >
-            {/* Modal Header: Event Badge + Close Button */}
-            <div className="w-full flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#163832] text-white shadow-xs max-w-[240px] truncate">
-                <span className="w-2 h-2 rounded-full bg-[#8EB69B] animate-pulse shrink-0" />
-                <span className="truncate">{chosenEvent.title}</span>
-              </span>
+      <PopupModal
+        isOpen={isPopupOpen}
+        onClose={handleCloseQrPopup}
+        size="sm"
+        headerVariant="bare"
+        showCloseButton={false}
+        ariaLabel="Attendance QR Code and OTP"
+      >
+        <div className="flex flex-col items-center gap-3">
+          {/* Modal Header: Event Badge + Close Button */}
+          <div className="w-full flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#163832] text-white shadow-xs max-w-[240px] truncate">
+              <span className="w-2 h-2 rounded-full bg-[#8EB69B] animate-pulse shrink-0" />
+              <span className="truncate">{chosenEvent.title}</span>
+            </span>
 
-              <button
-                type="button"
-                onClick={handleCloseQrPopup}
-                className="w-8 h-8 rounded-full bg-[#FAFCFA] border border-[#DDE7DF] text-[#163832] flex items-center justify-center hover:bg-[#EAF3EC] active:scale-95 transition-all cursor-pointer touch-target-44"
-                aria-label="Close QR Modal"
-                data-testid="btn-close-qr-modal"
-              >
-                <X size={16} strokeWidth={2.4} />
-              </button>
-            </div>
-
-            {/* Top Center Live Indicator */}
-            <div className="w-full flex items-center justify-center -mt-1">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EAF3EC] border border-[#8EB69B]/50 text-[#163832] text-xs font-bold shadow-xs">
-                <span className="w-2 h-2 rounded-full bg-[#163832] animate-pulse shrink-0" />
-                <span>OTP Active • Refreshes in {secondsLeft}s</span>
-              </div>
-            </div>
-
-            {/* QR Code Frame */}
-            <div className="p-4 rounded-2xl bg-[#FAFCFA] border border-[#E2EBE5] shadow-[0_4px_16px_rgba(5,31,32,0.04)]">
-              <QRCodeSVG
-                value={dynamicQrPayload}
-                size={180}
-                level="H"
-                fgColor="#051F20"
-                bgColor="transparent"
-              />
-            </div>
-
-            {/* 6-Digit OTP Section */}
-            <div className="w-full flex flex-col items-center p-3 rounded-2xl bg-[#FAFCFA] border border-[#E2EBE5] text-center gap-1">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#235347]">
-                6-Digit Attendance OTP
-              </span>
-
-              <div className="flex items-center justify-center gap-1.5 my-1">
-                {otp.split('').map((digit, idx) => (
-                  <span
-                    key={idx}
-                    className="w-9 h-11 flex items-center justify-center rounded-xl bg-white border border-[#DDE7DF] text-[#051F20] font-mono font-bold text-xl shadow-xs"
-                  >
-                    {digit}
-                  </span>
-                ))}
-              </div>
-
-              <span className="text-[11px] font-medium text-[#235347]">
-                Provide to scanner or enter on check-in desk
-              </span>
-            </div>
-
-            {/* 20-Second Countdown & Refresh Row */}
-            <div className="w-full flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-[#FAFCFA] border border-[#E2EBE5]">
-              <div className="flex items-center gap-3">
-                <ProgressRing
-                  progress={progressPercent}
-                  size={40}
-                  strokeWidth={4}
-                  label={`${secondsLeft}s`}
-                />
-                <div className="flex flex-col text-left">
-                  <span className="text-xs font-bold text-[#051F20]">
-                    20-Second Validity
-                  </span>
-                  <span className="text-[11px] font-medium text-[#235347]">
-                    {secondsLeft > 0 ? `Refreshes in ${secondsLeft}s` : 'Token expired • Refreshing'}
-                  </span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleRefresh}
-                className="p-2.5 rounded-xl bg-white border border-[#DDE7DF] text-[#163832] hover:bg-[#EAF3EC] active:scale-95 transition-all shadow-xs touch-target-44 flex items-center justify-center cursor-pointer"
-                title="Refresh Token & OTP"
-                aria-label="Refresh token and OTP"
-              >
-                <RefreshCw size={15} strokeWidth={2.2} />
-              </button>
-            </div>
-
-            {/* Scholar Identity in Modal */}
-            <div className="w-full pt-2.5 border-t border-[#EDF3EF] flex items-center justify-between text-xs">
-              <div className="flex flex-col text-left">
-                <span className="font-bold text-[#051F20]">
-                  {currentUser.rollNo || '21GEO001'}
-                </span>
-                <span className="text-[11px] text-[#235347]">
-                  {currentUser.name}
-                </span>
-              </div>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#EAF3EC] text-[#163832] border border-[#DAF1DE]/60 uppercase tracking-wider">
-                {currentUser.role}
-              </span>
-            </div>
-
-            {/* Done / Dismiss Button */}
-            <PillButton
-              variant="primary"
-              fullWidth
+            <button
+              type="button"
               onClick={handleCloseQrPopup}
-              aria-label="Done"
+              className="geohub-popup-close-btn"
+              aria-label="Close QR Modal"
+              data-testid="btn-close-qr-modal"
             >
-              Done
-            </PillButton>
+              <X size={18} strokeWidth={2.2} />
+            </button>
           </div>
+
+          {/* Top Center Live Indicator */}
+          <div className="w-full flex items-center justify-center">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#DAF1DE] border border-[#8EB69B] text-[#163832] text-xs font-bold shadow-xs">
+              <span className="w-2 h-2 rounded-full bg-[#163832] animate-pulse shrink-0" />
+              <span>OTP Active • Refreshes in {secondsLeft}s</span>
+            </div>
+          </div>
+
+          {/* QR Code Frame */}
+          <div className="p-4 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE] shadow-[0_4px_16px_rgba(5,31,32,0.04)]">
+            <QRCodeSVG
+              value={dynamicQrPayload}
+              size={180}
+              level="H"
+              fgColor="#051F20"
+              bgColor="transparent"
+            />
+          </div>
+
+          {/* 6-Digit OTP Section */}
+          <div className="w-full flex flex-col items-center p-3 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE] text-center gap-1">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#235347]">
+              6-Digit Attendance OTP
+            </span>
+
+            <div className="flex items-center justify-center gap-1.5 my-1">
+              {otp.split('').map((digit, idx) => (
+                <span
+                  key={idx}
+                  className="w-9 h-11 flex items-center justify-center rounded-xl bg-white border border-[#DAF1DE] text-[#051F20] font-mono font-bold text-xl shadow-xs"
+                >
+                  {digit}
+                </span>
+              ))}
+            </div>
+
+            <span className="text-xs font-medium text-[#235347]">
+              Provide to scanner or enter on check-in desk
+            </span>
+          </div>
+
+          {/* 20-Second Countdown & Refresh Row */}
+          <div className="w-full flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE]">
+            <div className="flex items-center gap-3">
+              <ProgressRing
+                progress={progressPercent}
+                size={40}
+                strokeWidth={4}
+                label={`${secondsLeft}s`}
+              />
+              <div className="flex flex-col text-left">
+                <span className="text-xs font-bold text-[#051F20]">
+                  20-Second Validity
+                </span>
+                <span className="text-xs font-medium text-[#235347]">
+                  {secondsLeft > 0 ? `Refreshes in ${secondsLeft}s` : 'Token expired • Refreshing'}
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleRefresh}
+              className="p-2.5 rounded-xl bg-white border border-[#DAF1DE] text-[#163832] transition-all shadow-xs touch-target-44 flex items-center justify-center cursor-pointer"
+              title="Refresh Token & OTP"
+              aria-label="Refresh token and OTP"
+            >
+              <RefreshCw size={15} strokeWidth={2.2} />
+            </button>
+          </div>
+
+          {/* Scholar Identity in Modal */}
+          <div className="w-full pt-2.5 border-t border-[#DAF1DE] flex items-center justify-between text-xs">
+            <div className="flex flex-col text-left">
+              <span className="font-bold text-[#051F20]">
+                {currentUser.rollNo || '21GEO001'}
+              </span>
+              <span className="text-xs text-[#235347]">
+                {currentUser.name}
+              </span>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#DAF1DE] text-[#163832] border border-[#8EB69B] uppercase tracking-wider">
+              {currentUser.role}
+            </span>
+          </div>
+
+          {/* Done / Dismiss Button */}
+          <PillButton
+            variant="primary"
+            fullWidth
+            onClick={handleCloseQrPopup}
+            aria-label="Done"
+          >
+            Done
+          </PillButton>
         </div>
-      )}
+      </PopupModal>
     </div>
   );
 };

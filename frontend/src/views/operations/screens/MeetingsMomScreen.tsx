@@ -12,7 +12,7 @@ import {
   ChevronUp,
   Shield,
 } from 'lucide-react';
-import { AnimatedNumber, EmptyState } from '../../../components/shared';
+import { AnimatedNumber, EmptyState, PopupModal } from '../../../components/shared';
 import { useApp } from '../../../context/AppContext';
 
 export interface ActionItem {
@@ -332,116 +332,108 @@ export const MeetingsMomScreen: React.FC<MeetingsMomScreenProps> = ({
       </div>
 
       {/* Convene Meeting Modal */}
-      {showConveneModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#051F20]/60 backdrop-blur-md select-none transition-all duration-300"
-          style={{ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
-        >
-          <div className="w-full max-w-lg bg-white rounded-3xl p-5 sm:p-6 shadow-2xl border border-[#DAF1DE] space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-[#051F20] text-base">
-                Convene Chapter Meeting
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowConveneModal(false)}
-                className="w-8 h-8 rounded-full bg-[#F6FBF7] text-[#235347] hover:bg-[#DAF1DE] flex items-center justify-center cursor-pointer text-xs font-bold"
+      <PopupModal
+        isOpen={showConveneModal}
+        onClose={() => setShowConveneModal(false)}
+        size="lg"
+        icon={<Calendar size={20} strokeWidth={2.2} />}
+        title="Convene Chapter Meeting"
+      >
+        <form onSubmit={handleConveneMeeting} className="space-y-3">
+          <div>
+            <label className="block text-xs font-semibold text-[#051F20] mb-1">
+              Session Title
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Pre-Event Logistics Briefing & Safety Verification"
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
+              style={{ minHeight: '44px' }}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-[#051F20] mb-1">
+                Meeting Category
+              </label>
+              <select
+                value={newType}
+                onChange={(e) => setNewType(e.target.value as any)}
+                className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
+                style={{ minHeight: '44px' }}
               >
-                ✕
-              </button>
+                <option value="Pre-Event Briefing">Pre-Event Briefing</option>
+                <option value="Post-Event Retrospective">Post-Event Retrospective</option>
+                <option value="Steering Committee">Steering Committee</option>
+              </select>
             </div>
 
-            <form onSubmit={handleConveneMeeting} className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-[#051F20] mb-1">
-                  Session Title
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Pre-Event Logistics Briefing & Safety Verification"
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#051F20] mb-1">
-                    Meeting Category
-                  </label>
-                  <select
-                    value={newType}
-                    onChange={(e) => setNewType(e.target.value as any)}
-                    className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
-                  >
-                    <option value="Pre-Event Briefing">Pre-Event Briefing</option>
-                    <option value="Post-Event Retrospective">Post-Event Retrospective</option>
-                    <option value="Steering Committee">Steering Committee</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#051F20] mb-1">
-                    Date & Time
-                  </label>
-                  <input
-                    type="text"
-                    value={newDateTime}
-                    onChange={(e) => setNewDateTime(e.target.value)}
-                    placeholder="YYYY-MM-DD HH:MM"
-                    className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#051F20] mb-1">
-                  Campus Venue / Location
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newVenue}
-                  onChange={(e) => setNewVenue(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#051F20] mb-1">
-                  Agenda Outline
-                </label>
-                <textarea
-                  rows={3}
-                  required
-                  placeholder="Detail agenda items and expected quorum..."
-                  value={newAgenda}
-                  onChange={(e) => setNewAgenda(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowConveneModal(false)}
-                  className="h-10 px-4 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#235347] hover:bg-[#F6FBF7] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="h-10 px-5 rounded-xl bg-[#163832] text-white text-xs font-bold hover:bg-[#0B2B26] active:scale-95 cursor-pointer"
-                >
-                  Confirm & Convene
-                </button>
-              </div>
-            </form>
+            <div>
+              <label className="block text-xs font-semibold text-[#051F20] mb-1">
+                Date & Time
+              </label>
+              <input
+                type="text"
+                value={newDateTime}
+                onChange={(e) => setNewDateTime(e.target.value)}
+                placeholder="YYYY-MM-DD HH:MM"
+                className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
+                style={{ minHeight: '44px' }}
+              />
+            </div>
           </div>
-        </div>
-      )}
+
+          <div>
+            <label className="block text-xs font-semibold text-[#051F20] mb-1">
+              Campus Venue / Location
+            </label>
+            <input
+              type="text"
+              required
+              value={newVenue}
+              onChange={(e) => setNewVenue(e.target.value)}
+              className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
+              style={{ minHeight: '44px' }}
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#051F20] mb-1">
+              Agenda Outline
+            </label>
+            <textarea
+              rows={3}
+              required
+              placeholder="Detail agenda items and expected quorum..."
+              value={newAgenda}
+              onChange={(e) => setNewAgenda(e.target.value)}
+              className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#DAF1DE]">
+            <button
+              type="button"
+              onClick={() => setShowConveneModal(false)}
+              className="update-modal-btn-secondary"
+              style={{ flex: '0 0 auto' }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="update-modal-btn-primary"
+              style={{ flex: '0 0 auto' }}
+            >
+              Confirm & Convene
+            </button>
+          </div>
+        </form>
+      </PopupModal>
     </div>
   );
 };

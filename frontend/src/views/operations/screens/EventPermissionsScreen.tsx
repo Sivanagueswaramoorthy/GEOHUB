@@ -9,7 +9,7 @@ import {
   UserCheck,
   AlertCircle,
 } from 'lucide-react';
-import { AnimatedNumber, ConfirmDialog, EmptyState } from '../../../components/shared';
+import { AnimatedNumber, ConfirmDialog, EmptyState, PopupModal } from '../../../components/shared';
 import { useApp } from '../../../context/AppContext';
 import { SquadGrant, grantSquadAccess, revokeSquadAccess } from '../../../core/permissions';
 
@@ -216,97 +216,88 @@ export const EventPermissionsScreen: React.FC<EventPermissionsScreenProps> = ({
       />
 
       {/* Grant Modal */}
-      {showGrantModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#051F20]/60 backdrop-blur-md select-none transition-all duration-300"
-          style={{ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
-        >
-          <div className="w-full max-w-lg bg-white rounded-3xl p-5 sm:p-6 shadow-2xl border border-[#DAF1DE] space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-[#051F20] text-base">
-                Grant Single-Event WRITE Access
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowGrantModal(false)}
-                className="w-8 h-8 rounded-full bg-[#F6FBF7] text-[#235347] hover:bg-[#DAF1DE] flex items-center justify-center cursor-pointer text-xs font-bold"
+      <PopupModal
+        isOpen={showGrantModal}
+        onClose={() => setShowGrantModal(false)}
+        size="lg"
+        icon={<Shield size={20} strokeWidth={2.2} />}
+        title="Grant Single-Event WRITE Access"
+      >
+        <form onSubmit={handleConfirmGrant} className="space-y-3">
+          <div>
+            <label className="block text-xs font-semibold text-[#051F20] mb-1">
+              Recipient Scholar
+            </label>
+            <input
+              type="text"
+              required
+              value={grantUser}
+              onChange={(e) => setGrantUser(e.target.value)}
+              className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
+              style={{ minHeight: '44px' }}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-[#051F20] mb-1">
+                Squad Context
+              </label>
+              <select
+                value={grantSquad}
+                onChange={(e) => setGrantSquad(e.target.value)}
+                className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
+                style={{ minHeight: '44px' }}
               >
-                ✕
-              </button>
+                <option value="documentation">Documentation</option>
+                <option value="promotion">Promotion</option>
+                <option value="management">Management</option>
+                <option value="treasury">Treasury</option>
+              </select>
             </div>
 
-            <form onSubmit={handleConfirmGrant} className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-[#051F20] mb-1">
-                  Recipient Scholar
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={grantUser}
-                  onChange={(e) => setGrantUser(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#051F20] mb-1">
-                    Squad Context
-                  </label>
-                  <select
-                    value={grantSquad}
-                    onChange={(e) => setGrantSquad(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
-                  >
-                    <option value="documentation">Documentation</option>
-                    <option value="promotion">Promotion</option>
-                    <option value="management">Management</option>
-                    <option value="treasury">Treasury</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#051F20] mb-1">
-                    Target Event
-                  </label>
-                  <select
-                    value={grantEvent}
-                    onChange={(e) => setGrantEvent(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
-                  >
-                    {events.length > 0 ? (
-                      events.map((ev) => (
-                        <option key={ev.id} value={ev.id}>
-                          {ev.title}
-                        </option>
-                      ))
-                    ) : (
-                      <option value="evt-general">General Chapter Operations</option>
-                    )}
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowGrantModal(false)}
-                  className="h-10 px-4 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#235347] hover:bg-[#F6FBF7] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="h-10 px-5 rounded-xl bg-[#163832] text-white text-xs font-bold hover:bg-[#0B2B26] active:scale-95 cursor-pointer"
-                >
-                  Confirm Grant
-                </button>
-              </div>
-            </form>
+            <div>
+              <label className="block text-xs font-semibold text-[#051F20] mb-1">
+                Target Event
+              </label>
+              <select
+                value={grantEvent}
+                onChange={(e) => setGrantEvent(e.target.value)}
+                className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
+                style={{ minHeight: '44px' }}
+              >
+                {events.length > 0 ? (
+                  events.map((ev) => (
+                    <option key={ev.id} value={ev.id}>
+                      {ev.title}
+                    </option>
+                  ))
+                ) : (
+                  <option value="evt-general">General Chapter Operations</option>
+                )}
+              </select>
+            </div>
           </div>
-        </div>
-      )}
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#DAF1DE]">
+            <button
+              type="button"
+              onClick={() => setShowGrantModal(false)}
+              className="update-modal-btn-secondary"
+              style={{ flex: '0 0 auto' }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="update-modal-btn-primary"
+              style={{ flex: '0 0 auto' }}
+            >
+              Confirm Grant
+            </button>
+          </div>
+        </form>
+      </PopupModal>
     </div>
   );
 };

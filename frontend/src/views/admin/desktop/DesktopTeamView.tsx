@@ -24,6 +24,7 @@ import {
   OnlineSessionUser,
   UnifiedMemberItem,
 } from '../types';
+import { PopupModal } from '../../../components/shared/PopupModal';
 
 interface DesktopTeamViewProps {
   faculty: FacultyAdvisorItem[];
@@ -624,89 +625,15 @@ export const DesktopTeamView: React.FC<DesktopTeamViewProps> = ({
       {/* ========================================================================= */}
       {/* MODAL 1: Member Dossier Inspector                                         */}
       {/* ========================================================================= */}
-      {selectedDossierMember && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#051F20]/50 backdrop-blur-sm"
-        >
-          <div className="bg-white rounded-3xl border border-[#DAF1DE] shadow-xl max-w-lg w-full p-6 overflow-hidden">
-            <div className="flex items-center justify-between pb-4 border-b border-[#DAF1DE]">
-              <div className="flex items-center gap-2">
-                <FileText size={18} className="text-[#235347]" />
-                <h3 className="text-base font-bold text-[#051F20]">Campus Member Dossier</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedDossierMember(null)}
-                className="w-8 h-8 rounded-full bg-[#DAF1DE]/60 hover:bg-[#DAF1DE] text-[#051F20] flex items-center justify-center cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="flex flex-col gap-4 py-4">
-              <div className="flex items-center gap-4">
-                <div className="w-14 h-14 rounded-full bg-[#DAF1DE] text-[#051F20] flex items-center justify-center font-black text-base shadow-xs overflow-hidden">
-                  {MEMBER_AVATARS[selectedDossierMember.name.toLowerCase().trim()] &&
-                  !avatarErrors[selectedDossierMember.id] ? (
-                    <img
-                      src={MEMBER_AVATARS[selectedDossierMember.name.toLowerCase().trim()]}
-                      alt={selectedDossierMember.name}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <span>{selectedDossierMember.name.slice(0, 2).toUpperCase()}</span>
-                  )}
-                </div>
-                <div className="flex flex-col">
-                  <span className="text-base font-black text-[#051F20]">
-                    {selectedDossierMember.name}
-                  </span>
-                  <span className="text-xs font-bold text-[#235347]">
-                    {selectedDossierMember.post || selectedDossierMember.role}
-                  </span>
-                  <span className="text-xs font-mono text-[#163832]/70">
-                    {selectedDossierMember.roll_no} · {selectedDossierMember.department}
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE]">
-                <div className="flex flex-col">
-                  <span className="text-xs font-semibold text-[#235347]/70">Email Address</span>
-                  <span className="text-xs font-bold text-[#051F20] truncate">
-                    {selectedDossierMember.email}
-                  </span>
-                </div>
-                <div className="flex flex-col">
-                  <span className="text-xs font-semibold text-[#235347]/70">Academic Role</span>
-                  <span className="text-xs font-bold text-[#051F20] uppercase">
-                    {selectedDossierMember.role}
-                  </span>
-                </div>
-                <div className="flex flex-col">
-                  <span className="text-xs font-semibold text-[#235347]/70">Account Status</span>
-                  <span
-                    className={`text-xs font-bold ${
-                      selectedDossierMember.status === 'suspended'
-                        ? 'text-[#D9534F]'
-                        : 'text-[#235347]'
-                    }`}
-                  >
-                    {selectedDossierMember.status}
-                  </span>
-                </div>
-                <div className="flex flex-col">
-                  <span className="text-xs font-semibold text-[#235347]/70">Working Squad</span>
-                  <span className="text-xs font-bold text-[#051F20]">
-                    {selectedDossierMember.team || 'General'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between pt-4 border-t border-[#DAF1DE] flex-wrap gap-2">
+      <PopupModal
+        isOpen={Boolean(selectedDossierMember)}
+        onClose={() => setSelectedDossierMember(null)}
+        size="lg"
+        icon={<FileText size={20} strokeWidth={2.2} />}
+        title="Campus Member Dossier"
+        footer={
+          selectedDossierMember && (
+            <div className="flex items-center justify-between w-full flex-wrap gap-2">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -714,7 +641,8 @@ export const DesktopTeamView: React.FC<DesktopTeamViewProps> = ({
                     handleOpenAssignModal(selectedDossierMember);
                     setSelectedDossierMember(null);
                   }}
-                  className="px-3.5 py-2 rounded-xl border border-[#DAF1DE] bg-white hover:bg-[#DAF1DE]/40 text-[#051F20] text-xs font-bold transition-all cursor-pointer"
+                  className="px-3.5 py-2 rounded-xl border border-[#DAF1DE] bg-white text-[#051F20] text-xs font-bold transition-all cursor-pointer"
+                  style={{ minHeight: '44px' }}
                 >
                   Assign Post
                 </button>
@@ -724,7 +652,8 @@ export const DesktopTeamView: React.FC<DesktopTeamViewProps> = ({
                     await onToggleSuspendMember(selectedDossierMember.id, selectedDossierMember.kind);
                     setSelectedDossierMember(null);
                   }}
-                  className="px-3.5 py-2 rounded-xl border border-[#DAF1DE] bg-white hover:bg-[#DAF1DE]/40 text-[#051F20] text-xs font-bold transition-all cursor-pointer"
+                  className="px-3.5 py-2 rounded-xl border border-[#DAF1DE] bg-white text-[#051F20] text-xs font-bold transition-all cursor-pointer"
+                  style={{ minHeight: '44px' }}
                 >
                   {selectedDossierMember.status === 'suspended' ? 'Re-activate Member' : 'Suspend Access'}
                 </button>
@@ -738,108 +667,164 @@ export const DesktopTeamView: React.FC<DesktopTeamViewProps> = ({
                     setSelectedDossierMember(null);
                   }
                 }}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-[#D9534F] text-xs font-bold transition-all cursor-pointer"
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[#D9534F] text-xs font-bold transition-all cursor-pointer"
+                style={{
+                  minHeight: '44px',
+                  backgroundColor: 'rgba(217, 83, 79, 0.12)',
+                  border: '1px solid rgba(217, 83, 79, 0.35)',
+                }}
               >
                 <Trash2 size={14} />
                 <span>Remove</span>
               </button>
             </div>
+          )
+        }
+      >
+        {selectedDossierMember && (
+          <div className="flex flex-col gap-4">
+            <div className="flex items-center gap-4">
+              <div className="w-14 h-14 rounded-full bg-[#DAF1DE] text-[#051F20] flex items-center justify-center font-black text-base shadow-xs overflow-hidden shrink-0">
+                {MEMBER_AVATARS[selectedDossierMember.name.toLowerCase().trim()] &&
+                !avatarErrors[selectedDossierMember.id] ? (
+                  <img
+                    src={MEMBER_AVATARS[selectedDossierMember.name.toLowerCase().trim()]}
+                    alt={selectedDossierMember.name}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span>{selectedDossierMember.name.slice(0, 2).toUpperCase()}</span>
+                )}
+              </div>
+              <div className="flex flex-col min-w-0">
+                <span className="text-base font-black text-[#051F20] truncate">
+                  {selectedDossierMember.name}
+                </span>
+                <span className="text-xs font-bold text-[#235347]">
+                  {selectedDossierMember.post || selectedDossierMember.role}
+                </span>
+                <span className="text-xs font-mono text-[#163832]">
+                  {selectedDossierMember.roll_no} · {selectedDossierMember.department}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE]">
+              <div className="flex flex-col min-w-0">
+                <span className="text-xs font-semibold text-[#235347]">Email Address</span>
+                <span className="text-xs font-bold text-[#051F20] truncate">
+                  {selectedDossierMember.email}
+                </span>
+              </div>
+              <div className="flex flex-col">
+                <span className="text-xs font-semibold text-[#235347]">Academic Role</span>
+                <span className="text-xs font-bold text-[#051F20] uppercase">
+                  {selectedDossierMember.role}
+                </span>
+              </div>
+              <div className="flex flex-col">
+                <span className="text-xs font-semibold text-[#235347]">Account Status</span>
+                <span
+                  className={`text-xs font-bold ${
+                    selectedDossierMember.status === 'suspended'
+                      ? 'text-[#D9534F]'
+                      : 'text-[#235347]'
+                  }`}
+                >
+                  {selectedDossierMember.status}
+                </span>
+              </div>
+              <div className="flex flex-col">
+                <span className="text-xs font-semibold text-[#235347]">Working Squad</span>
+                <span className="text-xs font-bold text-[#051F20]">
+                  {selectedDossierMember.team || 'General'}
+                </span>
+              </div>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </PopupModal>
 
       {/* ========================================================================= */}
       {/* MODAL 2: Quick Message (Ping Member)                                      */}
       {/* ========================================================================= */}
-      {selectedMessageMember && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#051F20]/50 backdrop-blur-sm"
-        >
-          <div className="bg-white rounded-3xl border border-[#DAF1DE] shadow-xl max-w-md w-full p-6">
-            <div className="flex items-center justify-between pb-4 border-b border-[#DAF1DE]">
-              <div className="flex items-center gap-2">
-                <MessageSquare size={18} className="text-[#235347]" />
-                <h3 className="text-base font-bold text-[#051F20]">
-                  Direct Message {selectedMessageMember.name}
-                </h3>
-              </div>
+      <PopupModal
+        isOpen={Boolean(selectedMessageMember)}
+        onClose={() => setSelectedMessageMember(null)}
+        size="md"
+        icon={<MessageSquare size={20} strokeWidth={2.2} />}
+        title={selectedMessageMember ? `Direct Message ${selectedMessageMember.name}` : 'Direct Message'}
+      >
+        {selectedMessageMember && (
+          <form onSubmit={handleSendQuickMessage} className="flex flex-col gap-4">
+            <p className="text-xs text-[#235347] font-medium">
+              Send an instant in-app alert and direct communication to{' '}
+              <strong className="text-[#051F20]">{selectedMessageMember.name}</strong> ({selectedMessageMember.roll_no}).
+            </p>
+
+            {/* Quick Prompt Pills */}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-xs font-bold text-[#235347]">Quick pings:</span>
+              {[
+                'Duty briefing at 3 PM',
+                'Please review assigned task',
+                'Attendance check-in needed',
+              ].map((txt) => (
+                <button
+                  key={txt}
+                  type="button"
+                  onClick={() => setQuickMessageText(txt)}
+                  className="px-2.5 py-1 rounded-lg border border-[#DAF1DE] bg-[#F6FBF7] text-[#051F20] text-xs font-semibold transition-all cursor-pointer"
+                >
+                  {txt}
+                </button>
+              ))}
+            </div>
+
+            <textarea
+              required
+              rows={3}
+              value={quickMessageText}
+              onChange={(e) => setQuickMessageText(e.target.value)}
+              placeholder="Type your official direct message..."
+              className="w-full p-3 rounded-2xl border border-[#DAF1DE] text-xs font-medium text-[#051F20] bg-[#F6FBF7]"
+            />
+
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-[#DAF1DE]">
               <button
                 type="button"
                 onClick={() => setSelectedMessageMember(null)}
-                className="w-8 h-8 rounded-full bg-[#DAF1DE]/60 hover:bg-[#DAF1DE] text-[#051F20] flex items-center justify-center cursor-pointer"
+                className="px-4 py-2 rounded-xl text-xs font-bold text-[#235347] border border-[#DAF1DE] bg-white cursor-pointer"
+                style={{ minHeight: '44px' }}
               >
-                <X size={16} />
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#051F20] text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
+                style={{ minHeight: '44px' }}
+              >
+                <Send size={14} />
+                <span>Send Message</span>
               </button>
             </div>
-
-            <form onSubmit={handleSendQuickMessage} className="flex flex-col gap-4 py-4">
-              <p className="text-xs text-[#235347] font-medium">
-                Send an instant in-app alert and direct communication to{' '}
-                <strong className="text-[#051F20]">{selectedMessageMember.name}</strong> ({selectedMessageMember.roll_no}).
-              </p>
-
-              {/* Quick Prompt Pills */}
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-xs font-bold text-[#235347]/80">Quick pings:</span>
-                {[
-                  'Duty briefing at 3 PM',
-                  'Please review assigned task',
-                  'Attendance check-in needed',
-                ].map((txt) => (
-                  <button
-                    key={txt}
-                    type="button"
-                    onClick={() => setQuickMessageText(txt)}
-                    className="px-2 py-0.5 rounded-lg border border-[#DAF1DE] bg-[#F6FBF7] hover:bg-[#DAF1DE] text-[#051F20] text-xs font-semibold transition-all cursor-pointer"
-                  >
-                    {txt}
-                  </button>
-                ))}
-              </div>
-
-              <textarea
-                required
-                rows={3}
-                value={quickMessageText}
-                onChange={(e) => setQuickMessageText(e.target.value)}
-                placeholder="Type your official direct message..."
-                className="w-full p-3 rounded-2xl border border-[#DAF1DE] text-xs font-medium text-[#051F20] focus:outline-hidden focus:border-[#235347] bg-[#F6FBF7]"
-              />
-
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedMessageMember(null)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-[#235347] hover:bg-[#DAF1DE]/40 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#051F20] hover:bg-[#163832] text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
-                >
-                  <Send size={14} />
-                  <span>Send Message</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          </form>
+        )}
+      </PopupModal>
 
       {/* ========================================================================= */}
       {/* MODAL 3: Direct Call & Campus Extension                                  */}
       {/* ========================================================================= */}
-      {selectedCallMember && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#051F20]/50 backdrop-blur-sm"
-        >
-          <div className="bg-white rounded-3xl border border-[#DAF1DE] shadow-xl max-w-sm w-full p-6 text-center">
-            <div className="w-16 h-16 rounded-full bg-[#DAF1DE] text-[#051F20] flex items-center justify-center mx-auto mb-3 shadow-xs">
+      <PopupModal
+        isOpen={Boolean(selectedCallMember)}
+        onClose={() => setSelectedCallMember(null)}
+        size="sm"
+        headerVariant="bare"
+        ariaLabel="Direct Call & Campus Extension"
+      >
+        {selectedCallMember && (
+          <div className="text-center flex flex-col items-center">
+            <div className="w-16 h-16 rounded-full bg-[#DAF1DE] text-[#051F20] flex items-center justify-center mb-3 shadow-xs">
               <Phone size={26} strokeWidth={2.2} />
             </div>
 
@@ -848,29 +833,30 @@ export const DesktopTeamView: React.FC<DesktopTeamViewProps> = ({
               {selectedCallMember.post || selectedCallMember.role} · {selectedCallMember.department}
             </p>
 
-            <div className="flex flex-col gap-2.5 my-5 p-3.5 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE] text-left">
+            <div className="w-full flex flex-col gap-2.5 my-5 p-3.5 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE] text-left">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#235347]/70">Campus Phone:</span>
+                <span className="font-semibold text-[#235347]">Campus Phone:</span>
                 <span className="font-mono font-bold text-[#051F20]">
                   {selectedCallMember.phone || '+91 94420 18820'}
                 </span>
               </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#235347]/70">Email Address:</span>
-                <span className="font-mono font-medium text-[#051F20] truncate max-w-[180px]">
+              <div className="flex items-center justify-between text-xs gap-2">
+                <span className="font-semibold text-[#235347] shrink-0">Email Address:</span>
+                <span className="font-mono font-medium text-[#051F20] truncate">
                   {selectedCallMember.email}
                 </span>
               </div>
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#235347]/70">Duty Extension:</span>
+                <span className="font-semibold text-[#235347]">Duty Extension:</span>
                 <span className="font-mono font-bold text-[#163832]">Ext. 402</span>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="w-full grid grid-cols-2 gap-2.5">
               <a
                 href={`tel:${selectedCallMember.phone || '+919442018820'}`}
-                className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-full bg-[#051F20] hover:bg-[#163832] text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
+                className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-full bg-[#051F20] text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
+                style={{ minHeight: '44px' }}
               >
                 <Phone size={14} />
                 <span>Call Phone</span>
@@ -879,91 +865,83 @@ export const DesktopTeamView: React.FC<DesktopTeamViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedCallMember(null)}
-                className="py-2.5 px-3 rounded-full border border-[#DAF1DE] hover:bg-[#DAF1DE]/40 text-[#051F20] text-xs font-bold transition-all cursor-pointer"
+                className="py-2.5 px-3 rounded-full border border-[#DAF1DE] text-[#051F20] bg-white text-xs font-bold transition-all cursor-pointer"
+                style={{ minHeight: '44px' }}
               >
                 Close
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </PopupModal>
 
       {/* ========================================================================= */}
       {/* MODAL 4: Assign Leadership Post                                           */}
       {/* ========================================================================= */}
-      {selectedAssignMember && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#051F20]/50 backdrop-blur-sm"
-        >
-          <div className="bg-white rounded-3xl border border-[#DAF1DE] shadow-xl max-w-md w-full p-6">
-            <div className="flex items-center justify-between pb-4 border-b border-[#DAF1DE]">
-              <div className="flex items-center gap-2">
-                <Award size={18} className="text-[#235347]" />
-                <h3 className="text-base font-bold text-[#051F20]">Assign Leadership Post</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedAssignMember(null)}
-                className="w-8 h-8 rounded-full bg-[#DAF1DE]/60 hover:bg-[#DAF1DE] text-[#051F20] flex items-center justify-center cursor-pointer"
-              >
-                <X size={16} />
-              </button>
+      <PopupModal
+        isOpen={Boolean(selectedAssignMember)}
+        onClose={() => setSelectedAssignMember(null)}
+        size="md"
+        icon={<Award size={20} strokeWidth={2.2} />}
+        title="Assign Leadership Post"
+        footer={
+          <div className="flex items-center justify-end gap-3 w-full">
+            <button
+              type="button"
+              onClick={() => setSelectedAssignMember(null)}
+              className="px-4 py-2 rounded-xl text-xs font-bold text-[#235347] border border-[#DAF1DE] bg-white cursor-pointer"
+              style={{ minHeight: '44px' }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleSavePost}
+              className="px-4 py-2 rounded-xl bg-[#051F20] text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
+              style={{ minHeight: '44px' }}
+            >
+              Save Designation
+            </button>
+          </div>
+        }
+      >
+        {selectedAssignMember && (
+          <div className="flex flex-col gap-4">
+            <p className="text-xs text-[#235347] font-medium">
+              Assign an official leadership designation and duty squad to{' '}
+              <strong className="text-[#051F20]">{selectedAssignMember.name}</strong>.
+            </p>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-bold text-[#051F20]">Official Designation / Post</label>
+              <input
+                type="text"
+                value={newPostInput}
+                onChange={(e) => setNewPostInput(e.target.value)}
+                placeholder="e.g. Club President, Treasurer, Lead Volunteer"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#DAF1DE] text-xs font-medium text-[#051F20]"
+                style={{ minHeight: '44px' }}
+              />
             </div>
 
-            <div className="flex flex-col gap-4 py-4">
-              <p className="text-xs text-[#235347] font-medium">
-                Assign an official leadership designation and duty squad to{' '}
-                <strong className="text-[#051F20]">{selectedAssignMember.name}</strong>.
-              </p>
-
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-bold text-[#051F20]">Official Designation / Post</label>
-                <input
-                  type="text"
-                  value={newPostInput}
-                  onChange={(e) => setNewPostInput(e.target.value)}
-                  placeholder="e.g. Club President, Treasurer, Lead Volunteer"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#DAF1DE] text-xs font-medium text-[#051F20] focus:outline-hidden focus:border-[#235347]"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-bold text-[#051F20]">Assigned Duty Squad</label>
-                <select
-                  value={newSquadInput}
-                  onChange={(e) => setNewSquadInput(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#163832] focus:outline-hidden focus:border-[#235347] cursor-pointer"
-                >
-                  <option value="Management">Management</option>
-                  <option value="Documentation">Documentation</option>
-                  <option value="Promotion">Promotion</option>
-                  <option value="Treasury">Treasury</option>
-                  <option value="No Squad">No Squad</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#DAF1DE]">
-              <button
-                type="button"
-                onClick={() => setSelectedAssignMember(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-[#235347] hover:bg-[#DAF1DE]/40 cursor-pointer"
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-bold text-[#051F20]">Assigned Duty Squad</label>
+              <select
+                value={newSquadInput}
+                onChange={(e) => setNewSquadInput(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#163832] cursor-pointer bg-white"
+                style={{ minHeight: '44px' }}
               >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSavePost}
-                className="px-4 py-2 rounded-xl bg-[#051F20] hover:bg-[#163832] text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
-              >
-                Save Designation
-              </button>
+                <option value="Management">Management</option>
+                <option value="Documentation">Documentation</option>
+                <option value="Promotion">Promotion</option>
+                <option value="Treasury">Treasury</option>
+                <option value="No Squad">No Squad</option>
+              </select>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </PopupModal>
     </div>
   );
 };

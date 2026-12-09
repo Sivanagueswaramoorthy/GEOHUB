@@ -88,7 +88,13 @@ export const BroadcastAlertModal: React.FC<BroadcastAlertModalProps> = ({
           <button
             type="submit"
             disabled={sending || !title.trim() || !message.trim()}
-            className="w-full min-h-[44px] h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold transition shadow-sm shadow-emerald-600/20 cursor-pointer flex items-center justify-center gap-2"
+            className="w-full rounded-xl text-white text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2"
+            style={{
+              minHeight: '44px',
+              height: '44px',
+              backgroundColor: '#163832',
+              opacity: sending || !title.trim() || !message.trim() ? 0.5 : 1,
+            }}
           >
             <Megaphone size={16} />
             <span>{sending ? 'Dispatching Broadcast...' : 'Dispatch Alert to All Devices'}</span>

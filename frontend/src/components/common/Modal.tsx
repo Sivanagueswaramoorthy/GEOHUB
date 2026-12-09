@@ -1,5 +1,7 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { acquireBodyScrollLock } from '../shared/PopupModal';
 
 interface ModalProps {
   isOpen: boolean;
@@ -19,20 +21,22 @@ export const Modal: React.FC<ModalProps> = ({
   maxWidth = '520px',
 }) => {
   useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
+    if (!isOpen) return;
+    const releaseScroll = acquireBodyScrollLock();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
     };
-  }, [isOpen]);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      releaseScroll();
+    };
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
+  const node = (
+    <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
       <div
         className="modal-sheet"
         style={{ maxWidth }}
@@ -47,10 +51,10 @@ export const Modal: React.FC<ModalProps> = ({
             )}
           </div>
           <button
-            className="icon-button"
+            type="button"
+            className="geohub-popup-close-btn"
             onClick={onClose}
             aria-label="Close modal"
-            style={{ width: '44px', height: '44px', minWidth: '44px', minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
           >
             <X size={20} strokeWidth={1.75} />
           </button>
@@ -60,4 +64,6 @@ export const Modal: React.FC<ModalProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body ? createPortal(node, document.body) : node;
 };

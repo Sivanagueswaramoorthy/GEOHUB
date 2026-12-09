@@ -8,6 +8,7 @@ export * from './StatTile';
 export * from './StatusChip';
 export * from './SegmentedTabs';
 export * from './BottomSheet';
+export * from './PopupModal';
 export * from './ListRow';
 export * from './SearchField';
 export * from './EmptyState';

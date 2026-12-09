@@ -15,7 +15,7 @@ import {
   Check,
   Video,
 } from 'lucide-react';
-import { AnimatedNumber, EmptyState } from '../../../components/shared';
+import { AnimatedNumber, EmptyState, PopupModal } from '../../../components/shared';
 import { useApp } from '../../../context/AppContext';
 
 export interface MediaUploadItem {
@@ -729,54 +729,19 @@ export const EventMediaUploadScreen: React.FC<EventMediaUploadScreenProps> = ({
       </div>
 
       {/* FULL-SIZE PREVIEW & PLAYBACK MODAL */}
-      {previewMedia && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#051F20]/60 backdrop-blur-md select-none transition-all duration-300 animate-fadeIn"
-          style={{ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-2xl bg-white rounded-3xl p-5 shadow-[0_24px_60px_rgba(5,31,32,0.25)] border border-[#E2EBE5] space-y-3">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between pb-2 border-b border-[#EDF3EF]">
-              <div className="min-w-0 pr-2">
-                <h3 className="font-bold text-[#051F20] text-sm sm:text-base truncate">
-                  {previewMedia.title}
-                </h3>
-                <span className="text-xs text-[#235347] truncate block">
-                  Event: <strong>{previewMedia.event}</strong> • By {previewMedia.uploadedBy} on {previewMedia.date}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPreviewMedia(null)}
-                className="w-8 h-8 rounded-full bg-[#FAFCFA] border border-[#DDE7DF] text-[#235347] hover:bg-[#EAF3EC] flex items-center justify-center cursor-pointer text-xs font-bold transition-all active:scale-95 touch-target-44 shrink-0"
-              >
-                <X size={15} />
-              </button>
-            </div>
-
-            {/* Media Viewer: Video Player or Image Viewer */}
-            <div className="rounded-2xl overflow-hidden aspect-video bg-black/90 flex items-center justify-center relative">
-              {previewMedia.type === 'video' ? (
-                <video
-                  controls
-                  autoPlay
-                  playsInline
-                  src={previewMedia.url}
-                  className="w-full h-full object-contain"
-                />
-              ) : (
-                <img
-                  src={previewMedia.url}
-                  alt={previewMedia.title}
-                  className="w-full h-full object-contain"
-                />
-              )}
-            </div>
-
-            {/* Modal Footer */}
-            <div className="flex items-center justify-between pt-1">
+      <PopupModal
+        isOpen={Boolean(previewMedia)}
+        onClose={() => setPreviewMedia(null)}
+        size="xl"
+        title={previewMedia?.title}
+        subtitle={
+          previewMedia
+            ? `Event: ${previewMedia.event} • By ${previewMedia.uploadedBy} on ${previewMedia.date}`
+            : undefined
+        }
+        footer={
+          previewMedia && (
+            <div className="flex items-center justify-between gap-2 w-full flex-wrap">
               <span className="text-xs font-semibold text-[#235347]">
                 Size: {previewMedia.size} • Type: {previewMedia.type.toUpperCase()}
               </span>
@@ -786,7 +751,13 @@ export const EventMediaUploadScreen: React.FC<EventMediaUploadScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => handleDeleteMedia(previewMedia.id)}
-                    className="h-9 px-3 rounded-xl border border-rose-200 text-rose-700 bg-rose-50 hover:bg-rose-100 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+                    className="px-3 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                    style={{
+                      minHeight: '44px',
+                      backgroundColor: 'rgba(217, 83, 79, 0.12)',
+                      border: '1px solid rgba(217, 83, 79, 0.35)',
+                      color: '#D9534F',
+                    }}
                   >
                     <Trash2 size={13} />
                     <span>Delete</span>
@@ -798,7 +769,8 @@ export const EventMediaUploadScreen: React.FC<EventMediaUploadScreenProps> = ({
                   download={previewMedia.title}
                   target="_blank"
                   rel="noreferrer"
-                  className="h-9 px-3 rounded-xl border border-[#DDE7DF] text-[#163832] bg-[#FAFCFA] hover:bg-[#EAF3EC] text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+                  className="px-3 rounded-xl border border-[#DAF1DE] text-[#163832] bg-[#F6FBF7] text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                  style={{ minHeight: '44px' }}
                 >
                   <Download size={13} />
                   <span>Download</span>
@@ -807,15 +779,36 @@ export const EventMediaUploadScreen: React.FC<EventMediaUploadScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => setPreviewMedia(null)}
-                  className="h-9 px-4 rounded-xl bg-[#163832] text-white text-xs font-bold hover:bg-[#0B2B26] cursor-pointer shadow-xs active:scale-95 transition-all"
+                  className="update-modal-btn-primary"
+                  style={{ flex: '0 0 auto' }}
                 >
                   Close
                 </button>
               </div>
             </div>
+          )
+        }
+      >
+        {previewMedia && (
+          <div className="rounded-2xl overflow-hidden aspect-video bg-[#051F20] flex items-center justify-center relative">
+            {previewMedia.type === 'video' ? (
+              <video
+                controls
+                autoPlay
+                playsInline
+                src={previewMedia.url}
+                className="w-full h-full object-contain"
+              />
+            ) : (
+              <img
+                src={previewMedia.url}
+                alt={previewMedia.title}
+                className="w-full h-full object-contain"
+              />
+            )}
           </div>
-        </div>
-      )}
+        )}
+      </PopupModal>
     </div>
   );
 };

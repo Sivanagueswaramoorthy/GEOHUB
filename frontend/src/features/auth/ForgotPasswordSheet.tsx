@@ -138,7 +138,7 @@ export const ForgotPasswordSheet: React.FC<ForgotPasswordSheetProps> = ({
               Institutional Email
             </label>
             <div
-              className={`relative flex items-center bg-white border ${
+              className={`relative flex items-center gap-2.5 bg-white border ${
                 error ? 'border-[#D9534F] ring-1 ring-[#D9534F]/30' : 'border-[#DAF1DE] focus-within:border-[#8EB69B]'
               } shadow-[0_2px_8px_rgba(5,31,32,0.04)] px-3.5 transition-all`}
               style={{
@@ -146,7 +146,7 @@ export const ForgotPasswordSheet: React.FC<ForgotPasswordSheetProps> = ({
                 height: '48px',
               }}
             >
-              <Mail size={18} strokeWidth={2} className="text-[#235347] shrink-0 mr-2.5" />
+              <Mail size={18} strokeWidth={2} className="text-[#235347] shrink-0" />
               <input
                 ref={emailInputRef}
                 id="forgot-email"

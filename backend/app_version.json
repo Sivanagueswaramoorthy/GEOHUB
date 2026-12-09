@@ -1,12 +1,12 @@
 {
-  "version": "1.6.79",
-  "version_code": 98,
+  "version": "1.6.80",
+  "version_code": 99,
   "apk_filename": "geohub-app.apk",
-  "release_notes": "Rebuilt OTA push update UI/UX with crisp Forest & Mint popup, smooth 1-100% linear progress bar, web fallback progress, and error/permission recovery",
+  "release_notes": "Rebuilt all popups, modals, and bottom sheets across every role with Forest & Mint UI and true frosted backdrop blur",
   "download_url": "https://raw.githubusercontent.com/Sivanagueswaramoorthy/GEOHUB/master/geohub-app.apk",
   "min_supported_version": "1.0.0",
   "released_at": "2026-12-09",
-  "file_size_bytes": 10956126,
+  "file_size_bytes": 10955262,
   "file_size_mb": "10.45 MB",
-  "sha256": "5E5FC1810ECFA2F0CABDDFCE58B0DB66B0D3BB74304D6ACD4E8C34B457101F54"
+  "sha256": "D5802258590FD531C4E193484DA23504C4D8C372092CACC3DC6836FE007BE032"
 }

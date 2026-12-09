@@ -11,6 +11,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { PopupModal } from '../shared/PopupModal';
 
 export interface FirstTimeProfileSetupModalProps {
   isOpen: boolean;
@@ -133,204 +134,305 @@ export const FirstTimeProfileSetupModal: React.FC<FirstTimeProfileSetupModalProp
   const scholarRoleDisplay = currentUser.role ? currentUser.role.toUpperCase() : 'STUDENT';
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="first-time-setup-title"
-      data-testid="modal-first-time-setup"
-      className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-4 bg-[#051F20]/75 backdrop-blur-md overflow-y-auto select-none transition-all duration-300 animate-fadeIn"
-      style={{
-        zIndex: 99999,
-        backdropFilter: 'blur(16px)',
-        WebkitBackdropFilter: 'blur(16px)',
-        touchAction: 'pan-y',
-      }}
-      onClick={(e) => {
-        // Enforce required submission: prevent dismissal on backdrop click
-        e.stopPropagation();
-      }}
-    >
-      <div
-        className="w-full max-w-md bg-white rounded-3xl p-5 sm:p-6 shadow-[0_24px_64px_rgba(5,31,32,0.35)] border border-[#DAF1DE] relative overflow-hidden flex flex-col gap-4 text-[#051F20]"
-        style={{
-          animation: 'geohubModalPopIn 220ms cubic-bezier(0.16, 1, 0.3, 1)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Soft Ambient Radiance */}
-        <div className="absolute -top-12 -right-12 w-36 h-36 bg-[#DAF1DE] rounded-full blur-2xl opacity-70 pointer-events-none" />
-        <div className="absolute -top-8 -left-8 w-28 h-28 bg-[#8EB69B]/20 rounded-full blur-xl opacity-60 pointer-events-none" />
-
-        {/* Top Header Pill Bar */}
-        <div className="flex items-center justify-between relative z-10">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#DAF1DE] text-[#163832] border border-[#8EB69B]/40">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
+    <PopupModal
+      isOpen={isOpen}
+      onClose={() => {}}
+      dismissible={false}
+      showCloseButton={false}
+      layer="mandatory"
+      size="md"
+      testId="modal-first-time-setup"
+      titleId="first-time-setup-title"
+      icon={<GraduationCap size={22} strokeWidth={2.2} />}
+      title="Complete Your Profile"
+      subtitle={
+        <>
+          Welcome, <strong style={{ color: '#051F20', fontWeight: 700 }}>{currentUser.name}</strong>! Enter contact details.
+        </>
+      }
+      badge={
+        <div className="flex items-center justify-between w-full gap-2">
+          <span
+            className="inline-flex items-center gap-2 px-3 py-1 rounded-full font-bold uppercase tracking-wider"
+            style={{
+              backgroundColor: '#DAF1DE',
+              color: '#163832',
+              border: '1px solid rgba(142, 182, 155, 0.55)',
+              fontSize: '12px',
+              lineHeight: '16px',
+            }}
+          >
+            <span
+              className="animate-pulse"
+              style={{
+                width: '8px',
+                height: '8px',
+                borderRadius: '9999px',
+                backgroundColor: '#163832',
+                display: 'inline-block',
+              }}
+            />
             <span>Profile Verification</span>
-          </div>
-
-          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">
+          </span>
+          <span
+            className="inline-flex items-center px-3 py-1 rounded-full font-bold uppercase tracking-wider"
+            style={{
+              backgroundColor: 'rgba(242, 184, 75, 0.16)',
+              color: '#051F20',
+              border: '1px solid rgba(242, 184, 75, 0.45)',
+              fontSize: '12px',
+              lineHeight: '16px',
+            }}
+          >
             Required
           </span>
         </div>
+      }
+    >
+      {/* Scholar Information Dossier (Read-Only Confirmation) */}
+      <div
+        className="flex flex-col gap-2"
+        style={{
+          padding: '12px 14px',
+          borderRadius: '16px',
+          backgroundColor: '#F6FBF7',
+          border: '1px solid #DAF1DE',
+        }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span
+            className="inline-flex items-center gap-1.5 font-semibold"
+            style={{ fontSize: '12px', lineHeight: '16px', color: '#235347' }}
+          >
+            <Sparkles size={14} style={{ color: '#163832' }} />
+            <span>Scholar Identity</span>
+          </span>
+          <span
+            className="font-bold uppercase"
+            style={{
+              fontSize: '12px',
+              lineHeight: '16px',
+              color: '#163832',
+              backgroundColor: '#DAF1DE',
+              padding: '2px 10px',
+              borderRadius: '9999px',
+              border: '1px solid #8EB69B',
+            }}
+          >
+            {scholarRoleDisplay}
+          </span>
+        </div>
 
-        {/* Hero Section: Title & Icon */}
-        <div className="flex items-center gap-3.5 pt-1 relative z-10">
-          <div className="w-12 h-12 rounded-2xl bg-[#DAF1DE] text-[#163832] border border-[#8EB69B]/40 flex items-center justify-center shadow-xs shrink-0">
-            <GraduationCap size={22} className="text-[#163832]" strokeWidth={2.2} />
+        <div
+          className="grid grid-cols-2 gap-2 pt-2"
+          style={{ borderTop: '1px solid #DAF1DE' }}
+        >
+          <div>
+            <span
+              className="uppercase font-bold block"
+              style={{ fontSize: '12px', lineHeight: '16px', color: '#235347' }}
+            >
+              Reg Number
+            </span>
+            <p
+              className="font-mono font-bold"
+              style={{ fontSize: '13px', lineHeight: '18px', color: '#051F20' }}
+            >
+              {currentUser.rollNo || 'Not Assigned'}
+            </p>
           </div>
           <div className="min-w-0">
-            <h2
-              id="first-time-setup-title"
-              className="text-base sm:text-lg font-bold text-[#051F20] truncate leading-snug"
+            <span
+              className="uppercase font-bold block"
+              style={{ fontSize: '12px', lineHeight: '16px', color: '#235347' }}
             >
-              Complete Your Profile
-            </h2>
-            <p className="text-xs text-[#235347] font-medium truncate">
-              Welcome, <strong className="text-[#051F20] font-bold">{currentUser.name}</strong>! Enter contact details.
+              Department
+            </span>
+            <p
+              className="font-semibold truncate"
+              style={{ fontSize: '13px', lineHeight: '18px', color: '#051F20' }}
+              title={currentUser.department || 'Geoinformatics'}
+            >
+              {currentUser.department || 'Geoinformatics Engineering'}
             </p>
           </div>
         </div>
+      </div>
 
-        {/* Scholar Information Dossier (Read-Only Confirmation) */}
-        <div className="p-3 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE] flex flex-col gap-2 relative z-10">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-[#235347] flex items-center gap-1.5">
-              <Sparkles size={13} className="text-[#163832]" />
-              Scholar Identity
-            </span>
-            <span className="font-bold text-[#163832] bg-[#DAF1DE] px-2 py-0.5 rounded-full text-[10px] border border-[#8EB69B]/50">
-              {scholarRoleDisplay}
-            </span>
+      {/* Form Body */}
+      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-3.5">
+        {/* Email ID Field */}
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="setup-email-input"
+            className="font-bold flex items-center gap-1.5"
+            style={{ fontSize: '12px', lineHeight: '16px', color: '#051F20' }}
+          >
+            <Mail size={14} style={{ color: '#163832' }} />
+            <span>Official Email ID</span>
+            <span style={{ color: '#D9534F' }}>*</span>
+          </label>
+          <div className="relative">
+            <input
+              id="setup-email-input"
+              data-testid="first-time-email-input"
+              type="email"
+              value={email}
+              onChange={handleEmailChange}
+              onBlur={() => validateEmail(email)}
+              placeholder="e.g. 24geo181@geohub.edu"
+              style={{
+                width: '100%',
+                minHeight: '44px',
+                padding: '10px 38px 10px 14px',
+                borderRadius: '14px',
+                border: emailError ? '1px solid #D9534F' : '1px solid #DAF1DE',
+                backgroundColor: emailError ? 'rgba(217, 83, 79, 0.06)' : '#FFFFFF',
+                fontSize: '14px',
+                lineHeight: '20px',
+                fontWeight: 500,
+                color: '#051F20',
+                outline: 'none',
+              }}
+              autoComplete="email"
+              required
+            />
+            {email && !emailError && (
+              <CheckCircle2
+                size={16}
+                style={{ position: 'absolute', right: '12px', top: '14px', color: '#163832' }}
+              />
+            )}
           </div>
-
-          <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[#DAF1DE]/60 text-xs">
-            <div>
-              <span className="text-[10px] uppercase font-bold text-[#235347]/75">Reg Number</span>
-              <p className="font-mono font-bold text-[#051F20]">{currentUser.rollNo || 'Not Assigned'}</p>
-            </div>
-            <div>
-              <span className="text-[10px] uppercase font-bold text-[#235347]/75">Department</span>
-              <p className="font-semibold text-[#051F20] truncate" title={currentUser.department || 'Geoinformatics'}>
-                {currentUser.department || 'Geoinformatics Engineering'}
-              </p>
-            </div>
-          </div>
+          {emailError ? (
+            <p
+              className="font-semibold flex items-center gap-1"
+              style={{ fontSize: '12px', lineHeight: '16px', color: '#D9534F' }}
+            >
+              <AlertCircle size={13} />
+              <span>{emailError}</span>
+            </p>
+          ) : (
+            <p style={{ fontSize: '12px', lineHeight: '16px', color: '#235347' }}>
+              Used for official notifications, attendance certificates, and workshop passes.
+            </p>
+          )}
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-3.5 relative z-10">
-          {/* Email ID Field */}
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="setup-email-input" className="text-xs font-bold text-[#051F20] flex items-center gap-1.5">
-              <Mail size={14} className="text-[#163832]" />
-              Official Email ID <span className="text-red-500">*</span>
-            </label>
-            <div className="relative">
-              <input
-                id="setup-email-input"
-                data-testid="first-time-email-input"
-                type="email"
-                value={email}
-                onChange={handleEmailChange}
-                onBlur={() => validateEmail(email)}
-                placeholder="e.g. 24geo181@geohub.edu"
-                className={`w-full px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-medium text-[#051F20] transition-all outline-hidden min-h-[44px] ${
-                  emailError
-                    ? 'border-red-400 bg-red-50/40 focus:border-red-500 focus:ring-2 focus:ring-red-100'
-                    : 'border-[#DAF1DE] bg-white focus:border-[#163832] focus:ring-2 focus:ring-[#DAF1DE]'
-                }`}
-                autoComplete="email"
-                required
-              />
-              {email && !emailError && (
-                <CheckCircle2 size={16} className="absolute right-3 top-3 text-emerald-600" />
-              )}
-            </div>
-            {emailError ? (
-              <p className="text-[11px] font-semibold text-red-600 flex items-center gap-1">
-                <AlertCircle size={12} />
-                {emailError}
-              </p>
-            ) : (
-              <p className="text-[10px] sm:text-[11px] text-[#235347]/75">
-                Used for official notifications, attendance certificates, and workshop passes.
-              </p>
-            )}
-          </div>
-
-          {/* Phone Number Field */}
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="setup-phone-input" className="text-xs font-bold text-[#051F20] flex items-center gap-1.5">
-              <Phone size={14} className="text-[#163832]" />
-              Official Contact Number <span className="text-red-500">*</span>
-            </label>
-            <div className="relative flex items-center">
-              <div className="absolute left-3 flex items-center gap-1 text-xs font-bold text-[#235347] border-r border-[#DAF1DE] pr-2.5 py-1">
-                <span>+91</span>
-              </div>
-              <input
-                id="setup-phone-input"
-                data-testid="first-time-phone-input"
-                type="tel"
-                value={phone}
-                onChange={handlePhoneChange}
-                onBlur={() => validatePhone(phone)}
-                placeholder="98765 43210"
-                className={`w-full pl-16 pr-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-mono font-medium text-[#051F20] tracking-wide transition-all outline-hidden min-h-[44px] ${
-                  phoneError
-                    ? 'border-red-400 bg-red-50/40 focus:border-red-500 focus:ring-2 focus:ring-red-100'
-                    : 'border-[#DAF1DE] bg-white focus:border-[#163832] focus:ring-2 focus:ring-[#DAF1DE]'
-                }`}
-                autoComplete="tel"
-                maxLength={10}
-                required
-              />
-              {phone && phone.length === 10 && !phoneError && (
-                <CheckCircle2 size={16} className="absolute right-3 top-3 text-emerald-600" />
-              )}
-            </div>
-            {phoneError ? (
-              <p className="text-[11px] font-semibold text-red-600 flex items-center gap-1">
-                <AlertCircle size={12} />
-                {phoneError}
-              </p>
-            ) : (
-              <p className="text-[10px] sm:text-[11px] text-[#235347]/75">
-                Required for SMS OTP authentication, emergency attendance, and squad alerts.
-              </p>
-            )}
-          </div>
-
-          {/* Submission Notice */}
-          <div className="p-2.5 rounded-xl bg-[#DAF1DE]/40 border border-[#8EB69B]/40 flex items-start gap-2 text-[10.5px] sm:text-[11px] text-[#163832]">
-            <ShieldCheck size={14} className="text-[#163832] shrink-0 mt-0.5" />
-            <span>
-              All details are saved securely to your institutional record. This setup popup will <strong>not</strong> appear again on your next login.
-            </span>
-          </div>
-
-          {/* Submit Action Button */}
-          <button
-            type="submit"
-            data-testid="first-time-submit-btn"
-            disabled={isSubmitting}
-            className="w-full mt-1 h-12 rounded-2xl bg-[#163832] hover:bg-[#0B2B26] active:scale-[0.98] text-white font-bold text-xs sm:text-sm tracking-wide shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-75 disabled:cursor-not-allowed"
+        {/* Phone Number Field */}
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="setup-phone-input"
+            className="font-bold flex items-center gap-1.5"
+            style={{ fontSize: '12px', lineHeight: '16px', color: '#051F20' }}
           >
-            {isSubmitting ? (
-              <>
-                <Loader2 size={16} className="animate-spin" />
-                <span>Activating Profile...</span>
-              </>
-            ) : (
-              <>
-                <span>Complete Setup & Continue</span>
-                <ArrowRight size={16} />
-              </>
+            <Phone size={14} style={{ color: '#163832' }} />
+            <span>Official Contact Number</span>
+            <span style={{ color: '#D9534F' }}>*</span>
+          </label>
+          <div className="relative flex items-center">
+            <div
+              className="flex items-center font-bold"
+              style={{
+                position: 'absolute',
+                left: '12px',
+                fontSize: '13px',
+                color: '#235347',
+                borderRight: '1px solid #DAF1DE',
+                paddingRight: '10px',
+              }}
+            >
+              <span>+91</span>
+            </div>
+            <input
+              id="setup-phone-input"
+              data-testid="first-time-phone-input"
+              type="tel"
+              value={phone}
+              onChange={handlePhoneChange}
+              onBlur={() => validatePhone(phone)}
+              placeholder="98765 43210"
+              style={{
+                width: '100%',
+                minHeight: '44px',
+                padding: '10px 38px 10px 62px',
+                borderRadius: '14px',
+                border: phoneError ? '1px solid #D9534F' : '1px solid #DAF1DE',
+                backgroundColor: phoneError ? 'rgba(217, 83, 79, 0.06)' : '#FFFFFF',
+                fontSize: '14px',
+                lineHeight: '20px',
+                fontFamily: 'monospace',
+                fontWeight: 600,
+                color: '#051F20',
+                outline: 'none',
+              }}
+              autoComplete="tel"
+              maxLength={10}
+              required
+            />
+            {phone && phone.length === 10 && !phoneError && (
+              <CheckCircle2
+                size={16}
+                style={{ position: 'absolute', right: '12px', top: '14px', color: '#163832' }}
+              />
             )}
-          </button>
-        </form>
-      </div>
-    </div>
+          </div>
+          {phoneError ? (
+            <p
+              className="font-semibold flex items-center gap-1"
+              style={{ fontSize: '12px', lineHeight: '16px', color: '#D9534F' }}
+            >
+              <AlertCircle size={13} />
+              <span>{phoneError}</span>
+            </p>
+          ) : (
+            <p style={{ fontSize: '12px', lineHeight: '16px', color: '#235347' }}>
+              Required for SMS OTP authentication, emergency attendance, and squad alerts.
+            </p>
+          )}
+        </div>
+
+        {/* Submission Notice */}
+        <div
+          className="flex items-start gap-2"
+          style={{
+            padding: '10px 12px',
+            borderRadius: '14px',
+            backgroundColor: '#F6FBF7',
+            border: '1px solid #DAF1DE',
+            fontSize: '12px',
+            lineHeight: '17px',
+            color: '#163832',
+          }}
+        >
+          <ShieldCheck size={15} style={{ color: '#163832', flexShrink: 0, marginTop: '1px' }} />
+          <span>
+            All details are saved securely to your institutional record. This setup popup will <strong>not</strong> appear again on your next login.
+          </span>
+        </div>
+
+        {/* Submit Action Button */}
+        <button
+          type="submit"
+          data-testid="first-time-submit-btn"
+          disabled={isSubmitting}
+          className="update-modal-btn-primary w-full"
+          style={{ minHeight: '48px', height: '48px', marginTop: '4px' }}
+        >
+          {isSubmitting ? (
+            <>
+              <Loader2 size={16} className="animate-spin" />
+              <span>Activating Profile...</span>
+            </>
+          ) : (
+            <>
+              <span>Complete Setup & Continue</span>
+              <ArrowRight size={16} />
+            </>
+          )}
+        </button>
+      </form>
+    </PopupModal>
   );
 };
 

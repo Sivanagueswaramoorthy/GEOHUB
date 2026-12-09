@@ -14,7 +14,7 @@ import {
   CalendarDays,
   Sparkles,
 } from 'lucide-react';
-import { AnimatedNumber, EmptyState } from '../../../components/shared';
+import { AnimatedNumber, EmptyState, PopupModal } from '../../../components/shared';
 import { useApp } from '../../../context/AppContext';
 
 export interface CampaignReleaseItem {
@@ -541,132 +541,112 @@ export const ReleaseCalendarScreen: React.FC<ReleaseCalendarScreenProps> = ({
       </div>
 
       {/* 3. Manual Single Event Entry Modal */}
-      {showScheduleModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#051F20]/60 backdrop-blur-md select-none transition-all duration-300 animate-fadeIn"
-          style={{ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-md bg-white rounded-3xl p-5 sm:p-6 shadow-[0_24px_60px_rgba(5,31,32,0.25)] border border-[#E2EBE5] space-y-4 max-h-[92vh] overflow-y-auto no-scrollbar">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between pb-2 border-b border-[#EDF3EF]">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-[#EAF3EC] text-[#163832] flex items-center justify-center">
-                  <Plus size={16} strokeWidth={2.5} />
-                </div>
-                <h3 className="font-bold text-[#051F20] text-base">
-                  Add Function / Event
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowScheduleModal(false)}
-                className="w-8 h-8 rounded-full bg-[#FAFCFA] border border-[#DDE7DF] text-[#235347] hover:bg-[#EAF3EC] flex items-center justify-center cursor-pointer text-xs font-bold transition-all active:scale-95 touch-target-44"
-              >
-                <X size={15} />
-              </button>
+      <PopupModal
+        isOpen={showScheduleModal}
+        onClose={() => setShowScheduleModal(false)}
+        size="md"
+        icon={<Plus size={20} strokeWidth={2.4} />}
+        title="Add Function / Event"
+      >
+        <form onSubmit={handleCreateCampaign} className="space-y-3.5">
+          {/* Function Title */}
+          <div>
+            <label className="block text-xs font-bold text-[#051F20] mb-1">
+              Function Title <span style={{ color: '#D9534F' }}>*</span>
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Diwali, Pongal, Independence Day"
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              className="w-full h-11 px-3.5 rounded-xl border border-[#DAF1DE] text-xs font-semibold text-[#051F20] bg-[#F6FBF7] outline-none"
+            />
+          </div>
+
+          {/* Date and Day Row */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-[#051F20] mb-1">
+                Date <span style={{ color: '#D9534F' }}>*</span>
+              </label>
+              <input
+                type="date"
+                required
+                value={newDate}
+                onChange={(e) => handleDateChange(e.target.value)}
+                className="w-full h-11 px-3.5 rounded-xl border border-[#DAF1DE] text-xs font-semibold text-[#051F20] bg-[#F6FBF7] outline-none cursor-pointer"
+              />
             </div>
 
-            <form onSubmit={handleCreateCampaign} className="space-y-3.5">
-              {/* Function Title */}
-              <div>
-                <label className="block text-xs font-bold text-[#051F20] mb-1">
-                  Function Title <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Diwali, Pongal, Independence Day"
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-xl border border-[#DDE7DF] text-xs font-semibold text-[#051F20] bg-[#FAFCFA] outline-none focus:border-[#163832] focus:ring-2 focus:ring-[#163832]/10 transition-all"
-                />
-              </div>
-
-              {/* Date and Day Row (Both manually typed / editable) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-[#051F20] mb-1">
-                    Date <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={newDate}
-                    onChange={(e) => handleDateChange(e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-xl border border-[#DDE7DF] text-xs font-semibold text-[#051F20] bg-[#FAFCFA] outline-none focus:border-[#163832] focus:ring-2 focus:ring-[#163832]/10 transition-all cursor-pointer"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-[#051F20] mb-1">
-                    Day <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Sunday, Monday"
-                    value={newDay}
-                    onChange={(e) => setNewDay(e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-xl border border-[#DDE7DF] text-xs font-semibold text-[#051F20] bg-[#FAFCFA] outline-none focus:border-[#163832] focus:ring-2 focus:ring-[#163832]/10 transition-all"
-                  />
-                </div>
-              </div>
-
-              {/* Category / Type */}
-              <div>
-                <label className="block text-xs font-bold text-[#051F20] mb-1">
-                  Category / Tag
-                </label>
-                <select
-                  value={newCategory}
-                  onChange={(e) => setNewCategory(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-xl border border-[#DDE7DF] text-xs font-semibold text-[#051F20] bg-[#FAFCFA] outline-none focus:border-[#163832] focus:ring-2 focus:ring-[#163832]/10 transition-all cursor-pointer"
-                >
-                  <option value="Festival">Festival (e.g. Diwali)</option>
-                  <option value="Harvest Festival">Harvest Festival (e.g. Pongal)</option>
-                  <option value="National Holiday">National Holiday (e.g. Independence Day)</option>
-                  <option value="Celebration">Celebration</option>
-                  <option value="Campus Event">Campus Event</option>
-                  <option value="Academic">Academic</option>
-                </select>
-              </div>
-
-              {/* Optional Notes */}
-              <div>
-                <label className="block text-xs font-bold text-[#051F20] mb-1">
-                  Function Notes / Description (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Enter details, timings, or venue..."
-                  value={newCaption}
-                  onChange={(e) => setNewCaption(e.target.value)}
-                  className="w-full p-3 rounded-xl border border-[#DDE7DF] text-xs text-[#051F20] bg-[#FAFCFA] outline-none focus:border-[#163832] focus:ring-2 focus:ring-[#163832]/10 transition-all"
-                />
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#EDF3EF]">
-                <button
-                  type="button"
-                  onClick={() => setShowScheduleModal(false)}
-                  className="h-10 px-4 rounded-xl border border-[#DDE7DF] text-xs font-bold text-[#235347] hover:bg-[#FAFCFA] cursor-pointer active:scale-95 transition-all"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="h-10 px-5 rounded-xl bg-[#163832] text-white text-xs font-bold hover:bg-[#0B2B26] active:scale-95 cursor-pointer shadow-xs transition-all"
-                >
-                  Add Function
-                </button>
-              </div>
-            </form>
+            <div>
+              <label className="block text-xs font-bold text-[#051F20] mb-1">
+                Day <span style={{ color: '#D9534F' }}>*</span>
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Sunday, Monday"
+                value={newDay}
+                onChange={(e) => setNewDay(e.target.value)}
+                className="w-full h-11 px-3.5 rounded-xl border border-[#DAF1DE] text-xs font-semibold text-[#051F20] bg-[#F6FBF7] outline-none"
+              />
+            </div>
           </div>
-        </div>
-      )}
+
+          {/* Category / Type */}
+          <div>
+            <label className="block text-xs font-bold text-[#051F20] mb-1">
+              Category / Tag
+            </label>
+            <select
+              value={newCategory}
+              onChange={(e) => setNewCategory(e.target.value)}
+              className="w-full h-11 px-3.5 rounded-xl border border-[#DAF1DE] text-xs font-semibold text-[#051F20] bg-[#F6FBF7] outline-none cursor-pointer"
+            >
+              <option value="Festival">Festival (e.g. Diwali)</option>
+              <option value="Harvest Festival">Harvest Festival (e.g. Pongal)</option>
+              <option value="National Holiday">National Holiday (e.g. Independence Day)</option>
+              <option value="Celebration">Celebration</option>
+              <option value="Campus Event">Campus Event</option>
+              <option value="Academic">Academic</option>
+            </select>
+          </div>
+
+          {/* Optional Notes */}
+          <div>
+            <label className="block text-xs font-bold text-[#051F20] mb-1">
+              Function Notes / Description (Optional)
+            </label>
+            <textarea
+              rows={2}
+              placeholder="Enter details, timings, or venue..."
+              value={newCaption}
+              onChange={(e) => setNewCaption(e.target.value)}
+              className="w-full p-3 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7] outline-none"
+            />
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#DAF1DE]">
+            <button
+              type="button"
+              onClick={() => setShowScheduleModal(false)}
+              className="update-modal-btn-secondary"
+              style={{ flex: '0 0 auto' }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="update-modal-btn-primary"
+              style={{ flex: '0 0 auto' }}
+            >
+              Add Function
+            </button>
+          </div>
+        </form>
+      </PopupModal>
     </div>
   );
 };

@@ -13,7 +13,7 @@ import {
   Plus,
   X,
 } from 'lucide-react';
-import { AnimatedNumber, ConfirmDialog, PillButton, SearchField, EmptyState } from '../../../components/shared';
+import { AnimatedNumber, ConfirmDialog, PillButton, SearchField, EmptyState, PopupModal } from '../../../components/shared';
 import { useApp } from '../../../context/AppContext';
 
 export interface BudgetRequest {
@@ -367,114 +367,103 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
       />
 
       {/* New Budget Request Modal */}
-      {showNewModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#051F20]/60 backdrop-blur-md select-none transition-all duration-300"
-          style={{ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' }}
-        >
-          <div className="bg-white rounded-3xl border border-[#DAF1DE] shadow-[0_12px_36px_rgba(5,31,32,0.15)] w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between p-4 border-b border-[#DAF1DE] bg-[#F6FBF7]">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-[#DAF1DE] flex items-center justify-center text-[#163832]">
-                  <Coins size={16} />
-                </div>
-                <h3 className="font-bold text-[#051F20] text-sm">New Budget Request</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowNewModal(false)}
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:bg-[#DAF1DE] transition-all cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateRequest} className="p-4 space-y-3.5">
-              <div>
-                <label className="block text-xs font-bold text-[#235347] mb-1">Request Title</label>
-                <input
-                  type="text"
-                  required
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="e.g. LiPo flight batteries & cables replacement"
-                  className="w-full px-3 py-2 rounded-xl border border-[#DAF1DE] text-xs font-medium outline-none focus:border-[#163832] bg-[#F6FBF7]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-xs font-bold text-[#235347] mb-1">Amount (₹)</label>
-                  <input
-                    type="number"
-                    required
-                    min="1"
-                    value={newAmount}
-                    onChange={(e) => setNewAmount(e.target.value)}
-                    placeholder="4500"
-                    className="w-full px-3 py-2 rounded-xl border border-[#DAF1DE] text-xs font-medium outline-none focus:border-[#163832] bg-[#F6FBF7]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-[#235347] mb-1">Category</label>
-                  <select
-                    value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#DAF1DE] text-xs font-medium outline-none focus:border-[#163832] bg-[#F6FBF7]"
-                  >
-                    <option value="Equipment">Equipment</option>
-                    <option value="Refreshments">Refreshments</option>
-                    <option value="Travel">Travel & Camp</option>
-                    <option value="Printing">Printing & Signage</option>
-                    <option value="Honorarium">Honorarium</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#235347] mb-1">Associated Event</label>
-                <select
-                  value={newEvent}
-                  onChange={(e) => setNewEvent(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#DAF1DE] text-xs font-medium outline-none focus:border-[#163832] bg-[#F6FBF7]"
-                >
-                  <option value="General Operations">General Club Operations</option>
-                  {(events || []).map((ev) => (
-                    <option key={ev.id} value={ev.title}>{ev.title}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#235347] mb-1">Justification / Reason</label>
-                <textarea
-                  rows={2}
-                  value={newReason}
-                  onChange={(e) => setNewReason(e.target.value)}
-                  placeholder="State the requirement justification for advisor approval..."
-                  className="w-full px-3 py-2 rounded-xl border border-[#DAF1DE] text-xs font-medium outline-none focus:border-[#163832] bg-[#F6FBF7] resize-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#DAF1DE]">
-                <button
-                  type="button"
-                  onClick={() => setShowNewModal(false)}
-                  className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-all cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#163832] hover:bg-[#0B2B26] active:scale-95 transition-all shadow-xs cursor-pointer"
-                >
-                  Submit Request
-                </button>
-              </div>
-            </form>
+      <PopupModal
+        isOpen={showNewModal}
+        onClose={() => setShowNewModal(false)}
+        size="md"
+        icon={<Coins size={18} strokeWidth={2.2} />}
+        title="New Budget Request"
+      >
+        <form onSubmit={handleCreateRequest} className="space-y-3.5">
+          <div>
+            <label className="block text-xs font-bold text-[#235347] mb-1">Request Title</label>
+            <input
+              type="text"
+              required
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              placeholder="e.g. LiPo flight batteries & cables replacement"
+              className="w-full px-3 py-2 rounded-xl border border-[#DAF1DE] text-xs font-medium outline-none bg-[#F6FBF7]"
+              style={{ minHeight: '44px' }}
+            />
           </div>
-        </div>
-      )}
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-bold text-[#235347] mb-1">Amount (₹)</label>
+              <input
+                type="number"
+                required
+                min="1"
+                value={newAmount}
+                onChange={(e) => setNewAmount(e.target.value)}
+                placeholder="4500"
+                className="w-full px-3 py-2 rounded-xl border border-[#DAF1DE] text-xs font-medium outline-none bg-[#F6FBF7]"
+                style={{ minHeight: '44px' }}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-[#235347] mb-1">Category</label>
+              <select
+                value={newCategory}
+                onChange={(e) => setNewCategory(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-[#DAF1DE] text-xs font-medium outline-none bg-[#F6FBF7]"
+                style={{ minHeight: '44px' }}
+              >
+                <option value="Equipment">Equipment</option>
+                <option value="Refreshments">Refreshments</option>
+                <option value="Travel">Travel & Camp</option>
+                <option value="Printing">Printing & Signage</option>
+                <option value="Honorarium">Honorarium</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-[#235347] mb-1">Associated Event</label>
+            <select
+              value={newEvent}
+              onChange={(e) => setNewEvent(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-[#DAF1DE] text-xs font-medium outline-none bg-[#F6FBF7]"
+              style={{ minHeight: '44px' }}
+            >
+              <option value="General Operations">General Club Operations</option>
+              {(events || []).map((ev) => (
+                <option key={ev.id} value={ev.title}>{ev.title}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-[#235347] mb-1">Justification / Reason</label>
+            <textarea
+              rows={2}
+              value={newReason}
+              onChange={(e) => setNewReason(e.target.value)}
+              placeholder="State the requirement justification for advisor approval..."
+              className="w-full px-3 py-2 rounded-xl border border-[#DAF1DE] text-xs font-medium outline-none bg-[#F6FBF7] resize-none"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#DAF1DE]">
+            <button
+              type="button"
+              onClick={() => setShowNewModal(false)}
+              className="update-modal-btn-secondary"
+              style={{ flex: '0 0 auto' }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="update-modal-btn-primary"
+              style={{ flex: '0 0 auto' }}
+            >
+              Submit Request
+            </button>
+          </div>
+        </form>
+      </PopupModal>
     </div>
   );
 };

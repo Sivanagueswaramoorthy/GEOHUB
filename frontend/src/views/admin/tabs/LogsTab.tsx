@@ -28,7 +28,7 @@ import {
   UserX,
 } from 'lucide-react';
 import { UnifiedMemberItem, ModuleConfig } from '../types';
-import { SearchField, FilterDropdownMenu } from '../../../components/shared';
+import { SearchField, FilterDropdownMenu, PopupModal } from '../../../components/shared';
 
 export interface LogsTabProps {
   members: UnifiedMemberItem[];
@@ -571,54 +571,75 @@ export const LogsTab: React.FC<LogsTabProps> = ({
       )}
 
       {/* Member Details Modal (Clean Mint Dialog) */}
-      {currentMember && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="member-modal-title"
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn"
-        >
-          <div
-            style={{ backgroundColor: '#F6FBF7', borderColor: '#DAF1DE' }}
-            className="w-full max-w-lg rounded-3xl border shadow-2xl overflow-hidden animate-scaleUp max-h-[90vh] flex flex-col"
-          >
-            {/* Modal Header */}
-            <div
-              style={{ backgroundColor: '#F6FBF7', borderColor: '#DAF1DE' }}
-              className="p-4 sm:p-5 border-b flex items-center justify-between"
-            >
-              <div className="flex items-center gap-3">
-                <div
+      <PopupModal
+        isOpen={Boolean(currentMember)}
+        onClose={() => setSelectedMember(null)}
+        size="lg"
+        titleId="member-modal-title"
+        icon={
+          currentMember ? (
+            <span className="font-black text-sm">
+              {currentMember.name.slice(0, 2).toUpperCase()}
+            </span>
+          ) : undefined
+        }
+        title={currentMember?.name}
+        subtitle={
+          currentMember ? (
+            <span className="font-mono font-bold">
+              {currentMember.roll_no} &bull; {currentMember.kind.toUpperCase()}
+            </span>
+          ) : undefined
+        }
+        footer={
+          currentMember && (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 w-full">
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={() => onToggleSuspend(currentMember.id, currentMember.kind)}
                   style={{
-                    backgroundColor: currentMember.kind === 'student' ? '#051F20' : '#163832',
+                    backgroundColor: currentMember.status === 'suspended' ? '#163832' : '#F2B84B',
                     color: '#FFFFFF',
+                    minHeight: '44px',
                   }}
-                  className="w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm shadow-xs shrink-0"
+                  className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-xs transition-all cursor-pointer shadow-xs active:scale-95"
                 >
-                  {currentMember.name.slice(0, 2).toUpperCase()}
-                </div>
-                <div>
-                  <h2 id="member-modal-title" style={{ color: '#051F20' }} className="text-base font-black truncate max-w-[240px]">
-                    {currentMember.name}
-                  </h2>
-                  <p style={{ color: '#235347' }} className="text-xs font-mono font-bold">
-                    {currentMember.roll_no} &bull; {currentMember.kind.toUpperCase()}
-                  </p>
-                </div>
+                  <AlertOctagon size={15} />
+                  {currentMember.status === 'suspended' ? 'Lift Suspension' : 'Suspend Member'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowDeleteConfirm(true)}
+                  style={{
+                    backgroundColor: '#F6FBF7',
+                    borderColor: '#D9534F',
+                    color: '#D9534F',
+                    minHeight: '44px',
+                  }}
+                  className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border font-bold text-xs transition-all cursor-pointer shadow-xs active:scale-95"
+                >
+                  <Trash2 size={15} />
+                  Delete Member
+                </button>
               </div>
 
               <button
                 type="button"
-                onClick={() => setSelectedMember(null)}
-                style={{ backgroundColor: '#FFFFFF', borderColor: '#DAF1DE', color: '#235347' }}
-                className="w-8 h-8 rounded-full border flex items-center justify-center hover:brightness-95 cursor-pointer"
+                onClick={() => setIsManagingAccess(!isManagingAccess)}
+                style={{ backgroundColor: '#051F20', color: '#FFFFFF', minHeight: '44px' }}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-xs transition-all cursor-pointer shadow-sm active:scale-95"
               >
-                <X size={16} />
+                <Key size={15} />
+                {isManagingAccess ? 'Done Permissions' : 'Give Access'}
               </button>
             </div>
-
-            {/* Modal Scrollable Content */}
-            <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
+          )
+        }
+      >
+        {currentMember && (
+          <div className="space-y-4">
               {/* Status Alert Banner */}
               <div
                 style={{
@@ -922,54 +943,9 @@ export const LogsTab: React.FC<LogsTabProps> = ({
                   </div>
                 </div>
               )}
-            </div>
-
-            {/* Modal Actions Footer: Suspend, Delete, Give Access */}
-            <div
-              style={{ backgroundColor: '#F6FBF7', borderColor: '#DAF1DE' }}
-              className="p-4 border-t flex flex-col sm:flex-row items-center justify-between gap-3"
-            >
-              <div className="flex items-center gap-2 w-full sm:w-auto">
-                {/* 1. Suspend Button */}
-                <button
-                  type="button"
-                  onClick={() => onToggleSuspend(currentMember.id, currentMember.kind)}
-                  style={{
-                    backgroundColor: currentMember.status === 'suspended' ? '#163832' : '#F2B84B',
-                    color: '#FFFFFF',
-                  }}
-                  className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-xs transition-all cursor-pointer shadow-xs active:scale-95"
-                >
-                  <AlertOctagon size={15} />
-                  {currentMember.status === 'suspended' ? 'Lift Suspension' : 'Suspend Member'}
-                </button>
-
-                {/* 2. Delete Button */}
-                <button
-                  type="button"
-                  onClick={() => setShowDeleteConfirm(true)}
-                  style={{ backgroundColor: '#F6FBF7', borderColor: '#D9534F', color: '#D9534F' }}
-                  className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border font-bold text-xs transition-all cursor-pointer shadow-xs active:scale-95"
-                >
-                  <Trash2 size={15} />
-                  Delete Member
-                </button>
-              </div>
-
-              {/* 3. Give Access Button */}
-              <button
-                type="button"
-                onClick={() => setIsManagingAccess(!isManagingAccess)}
-                style={{ backgroundColor: '#051F20', color: '#FFFFFF' }}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-xs transition-all cursor-pointer shadow-sm active:scale-95"
-              >
-                <Key size={15} />
-                {isManagingAccess ? 'Done Permissions' : 'Give Access'}
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </PopupModal>
     </div>
   );
 };
