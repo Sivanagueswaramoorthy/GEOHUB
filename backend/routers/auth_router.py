@@ -54,6 +54,8 @@ def register(user_in: schemas.UserRegister, db: Session = Depends(get_db)):
         is_volunteer=False,
     )
     db.add(new_user)
+    db.flush()
+    auth.sync_user_team_membership(db, new_user, new_user.team)
     db.commit()
     db.refresh(new_user)
 
@@ -217,16 +219,27 @@ def set_user_role(
     normalized_new_role = auth.normalize_role(req.role)
 
     target_user.role = normalized_new_role
+    if req.name is not None and req.name.strip():
+        target_user.name = req.name.strip()
+    if req.department is not None and req.department.strip():
+        target_user.department = req.department.strip()
+    if req.year_of_study is not None and req.year_of_study.strip():
+        target_user.year_of_study = req.year_of_study.strip()
     if req.post is not None:
-        target_user.post = req.post
+        target_user.post = req.post.strip()
+        target_user.team_role = req.post.strip()
     if req.tenure_end is not None:
         target_user.tenure_end = req.tenure_end
     if req.team is not None:
-        target_user.team = req.team
+        clean_team = req.team.strip()
+        target_user.team = "General" if clean_team.lower() in ("no squad", "member", "") else clean_team
     if req.is_volunteer is not None:
         target_user.is_volunteer = req.is_volunteer
+    target_user.updated_at = datetime.utcnow()
 
+    auth.sync_user_team_membership(db, target_user, target_user.team)
     db.commit()
+    db.refresh(target_user)
 
     auth.log_audit(
         db=db,
@@ -236,24 +249,34 @@ def set_user_role(
         target_id=target_user.id,
         target_name=target_user.name,
         before_state=f"role={before_role}, post={before_post}",
-        after_state=f"role={target_user.role}, post={target_user.post}",
-        details=f"Faculty updated role to {target_user.role} and post to {target_user.post}"
+        after_state=f"role={target_user.role}, post={target_user.post}, team={target_user.team}",
+        details=f"Updated {target_user.name} ({target_user.roll_no}) to {target_user.role} / {target_user.post} in {target_user.team}"
     )
 
     try:
         from routers.sync_router import broadcast_sync_event
-        broadcast_sync_event("MEMBER_CLEARANCE_UPDATED", {
+        event_payload = {
             "user_id": target_user.id,
+            "id": target_user.id,
             "roll_no": target_user.roll_no,
             "name": target_user.name,
             "role": target_user.role,
             "post": target_user.post,
-            "team": target_user.team
-        })
+            "team": target_user.team,
+            "department": target_user.department,
+            "year_of_study": target_user.year_of_study,
+            "status": target_user.status,
+        }
+        broadcast_sync_event("MEMBER_CLEARANCE_UPDATED", event_payload)
+        broadcast_sync_event("USER_UPDATED", event_payload)
     except Exception:
         pass
 
-    return {"success": True, "message": f"Updated role to {target_user.role}"}
+    return {
+        "success": True,
+        "message": f"Updated role to {target_user.role}",
+        "user": schemas.UserResponse.from_orm(target_user),
+    }
 
 @router.post("/assign-team-admin")
 def assign_team_admin(
@@ -352,6 +375,8 @@ def enroll_user(
         status="active"
     )
     db.add(new_user)
+    db.flush()
+    auth.sync_user_team_membership(db, new_user, new_user.team)
     db.commit()
     db.refresh(new_user)
 
@@ -454,6 +479,9 @@ def enroll_users_batch(
         created_models.append(user_obj)
 
     if created_models:
+        db.flush()
+        for m in created_models:
+            auth.sync_user_team_membership(db, m, m.team)
         db.commit()
         for m in created_models:
             db.refresh(m)

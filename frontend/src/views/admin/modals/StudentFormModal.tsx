@@ -6,7 +6,7 @@ import { Hash, User, Calendar, Building, Key, UserPlus } from 'lucide-react';
 export interface StudentFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (data: Partial<SuperAdminUserItem>) => void;
+  onSave: (data: Partial<SuperAdminUserItem>) => void | Promise<any>;
   studentToEdit?: SuperAdminUserItem | null;
 }
 
@@ -38,8 +38,12 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
   const [yearOfStudy, setYearOfStudy] = useState('1st Year (Fresher)');
   const [team, setTeam] = useState(SQUADS[0]);
   const [role, setRole] = useState(ROLES[0].key);
+  const [isSaving, setIsSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    setErrorMsg(null);
+    setIsSaving(false);
     if (studentToEdit) {
       setName(studentToEdit.name || '');
       setRollNo(studentToEdit.roll_no || '');
@@ -66,25 +70,33 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || isSaving) return;
 
     const finalRoll = rollNo.trim().toUpperCase() || '24GEO' + Math.floor(Math.random() * 900 + 100);
-    onSave({
-      id: studentToEdit?.id,
-      name: name.trim(),
-      roll_no: finalRoll,
-      email: email.trim() || `${name.toLowerCase().replace(/\s+/g, '.')}@college.edu`,
-      department: department || 'Geoinformatics',
-      year_of_study: yearOfStudy,
-      team: team || 'General',
-      role,
-      post: studentToEdit?.post || (role === 'student' ? 'Student Member' : undefined),
-      team_role: studentToEdit?.team_role || (role === 'student' ? 'Member' : undefined),
-      status: studentToEdit?.status || 'active',
-    });
-    onClose();
+    setErrorMsg(null);
+    setIsSaving(true);
+    try {
+      await onSave({
+        id: studentToEdit?.id,
+        name: name.trim(),
+        roll_no: finalRoll,
+        email: email.trim() || `${finalRoll.toLowerCase()}@geohub.edu`,
+        department: department || 'Geoinformatics',
+        year_of_study: yearOfStudy,
+        team: team || 'General',
+        role,
+        post: studentToEdit?.post || (role === 'student' ? 'Student Member' : undefined),
+        team_role: studentToEdit?.team_role || (role === 'student' ? 'Member' : undefined),
+        status: studentToEdit?.status || 'active',
+      });
+      onClose();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to save student record. Please check details and try again.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -365,14 +377,21 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
           </span>
         </div>
 
+        {errorMsg && (
+          <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] text-xs font-bold">
+            {errorMsg}
+          </div>
+        )}
+
         {/* Submit Button matching Image 3 */}
         <div className="pt-2 sticky bottom-0 bg-white">
           <button
             type="submit"
-            className="w-full min-h-[44px] h-12 rounded-2xl bg-[#051F20] hover:bg-[#163832] text-white text-xs font-bold flex items-center justify-center gap-2 transition-all shadow-md cursor-pointer active:scale-98"
+            disabled={isSaving}
+            className="w-full min-h-[44px] h-12 rounded-2xl bg-[#051F20] hover:bg-[#163832] text-white text-xs font-bold flex items-center justify-center gap-2 transition-all shadow-md cursor-pointer active:scale-98 disabled:opacity-50"
           >
             <UserPlus size={16} strokeWidth={2.4} />
-            <span>{studentToEdit ? 'Save Changes' : 'Add Student'}</span>
+            <span>{isSaving ? 'Saving to Database...' : studentToEdit ? 'Save Changes' : 'Add Student'}</span>
           </button>
         </div>
       </form>

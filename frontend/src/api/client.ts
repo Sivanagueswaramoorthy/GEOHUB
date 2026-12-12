@@ -317,10 +317,16 @@ class ApiClient {
     );
   }
 
-  public async setUserRole(userId: string, role: string, post?: string, team?: string) {
+  public async setUserRole(
+    userId: string,
+    role: string,
+    post?: string,
+    team?: string,
+    extra?: { name?: string; department?: string; year_of_study?: string }
+  ) {
     return await this.request<any>('/auth/set-role', {
       method: 'POST',
-      body: JSON.stringify({ user_id: userId, role, post, team }),
+      body: JSON.stringify({ user_id: userId, role, post, team, ...extra }),
     });
   }
 

@@ -5,7 +5,7 @@ import { FacultyAdvisorItem } from '../types';
 export interface FacultyFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (data: Partial<FacultyAdvisorItem>) => void;
+  onSave: (data: Partial<FacultyAdvisorItem>) => void | Promise<any>;
   facultyToEdit?: FacultyAdvisorItem | null;
 }
 
@@ -29,8 +29,12 @@ export const FacultyFormModal: React.FC<FacultyFormModalProps> = ({
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [rollNo, setRollNo] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    setErrorMsg(null);
+    setIsSaving(false);
     if (facultyToEdit) {
       setName(facultyToEdit.name || '');
       setDesignation(facultyToEdit.designation || 'Faculty Advisor');
@@ -48,21 +52,30 @@ export const FacultyFormModal: React.FC<FacultyFormModalProps> = ({
     }
   }, [facultyToEdit, isOpen]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || isSaving) return;
 
-    onSave({
-      id: facultyToEdit?.id,
-      name: name.trim(),
-      designation: designation.trim() || 'Faculty Advisor',
-      department,
-      email: email.trim(),
-      phone: phone.trim(),
-      roll_no: rollNo.trim() || 'FAC0' + Math.floor(Math.random() * 90 + 10),
-      status: facultyToEdit?.status || 'active',
-    });
-    onClose();
+    const finalRoll = rollNo.trim().toUpperCase() || 'FAC0' + Math.floor(Math.random() * 90 + 10);
+    setErrorMsg(null);
+    setIsSaving(true);
+    try {
+      await onSave({
+        id: facultyToEdit?.id,
+        name: name.trim(),
+        designation: designation.trim() || 'Faculty Advisor',
+        department,
+        email: email.trim() || `${finalRoll.toLowerCase()}@geohub.edu`,
+        phone: phone.trim(),
+        roll_no: finalRoll,
+        status: facultyToEdit?.status || 'active',
+      });
+      onClose();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to save faculty record. Please try again.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -157,13 +170,20 @@ export const FacultyFormModal: React.FC<FacultyFormModalProps> = ({
           </div>
         </div>
 
+        {errorMsg && (
+          <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] text-xs font-bold">
+            {errorMsg}
+          </div>
+        )}
+
         {/* Sticky Save Button above keyboard */}
         <div className="pt-3 sticky bottom-0 bg-white">
           <button
             type="submit"
-            className="w-full min-h-[44px] h-11 rounded-xl bg-[#163832] hover:bg-[#163832] text-white text-xs font-bold transition shadow-sm cursor-pointer"
+            disabled={isSaving}
+            className="w-full min-h-[44px] h-11 rounded-xl bg-[#163832] hover:bg-[#163832] text-white text-xs font-bold transition shadow-sm cursor-pointer disabled:opacity-50"
           >
-            {facultyToEdit ? 'Save Changes' : 'Confirm Advisor Provisioning'}
+            {isSaving ? 'Saving to Database...' : facultyToEdit ? 'Save Changes' : 'Confirm Advisor Provisioning'}
           </button>
         </div>
       </form>

@@ -468,40 +468,44 @@ def delete_faculty_account(
     """
     Deactivates or deletes a faculty member account. Unconditionally allowed for SuperAdmin.
     """
-    user = db.query(models.User).filter(
-        models.User.id == faculty_id,
-        models.User.role == "faculty"
-    ).first()
+    user = auth.find_user_by_identifier(db, faculty_id)
 
     if not user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Faculty account '{faculty_id}' not found."
         )
+    if user.roll_no == "SA01" or user.role == "super_admin":
+        raise HTTPException(status_code=400, detail="Cannot delete root System SuperAdmin account.")
 
     actor_id = current_user.id if current_user else "u_super_admin_sa01"
     actor_name = current_user.name if current_user else "System SuperAdmin"
+
+    deleted_id = user.id
+    deleted_roll = user.roll_no
+    deleted_name = user.name
 
     audit = models.AuditLog(
         actor_id=actor_id,
         actor_name=actor_name,
         action="FACULTY_DELETED",
         target_type="user",
-        target_id=user.id,
-        target_name=user.name,
-        details=f"SuperAdmin removed Faculty account {user.name} ({user.roll_no}).",
+        target_id=deleted_id,
+        target_name=deleted_name,
+        details=f"SuperAdmin removed Faculty account {deleted_name} ({deleted_roll}).",
     )
     db.add(audit)
+    auth.scrub_user_references(db, deleted_id)
     db.delete(user)
     db.commit()
 
     try:
         from routers.sync_router import broadcast_sync_event
-        broadcast_sync_event("FACULTY_DELETED", {"id": faculty_id})
+        broadcast_sync_event("FACULTY_DELETED", {"id": deleted_id, "roll_no": deleted_roll, "name": deleted_name})
     except Exception:
         pass
 
-    return {"status": "success", "message": f"Faculty account '{faculty_id}' successfully removed."}
+    return {"status": "success", "message": f"Faculty account '{deleted_name}' successfully removed."}
 
 @router.put("/faculty/{faculty_id}", response_model=schemas.FacultyResponse)
 def update_faculty_account(
@@ -513,10 +517,7 @@ def update_faculty_account(
     """
     Allows SuperAdmin to modify and update all details of a Faculty Advisor account.
     """
-    user = db.query(models.User).filter(
-        models.User.id == faculty_id,
-        models.User.role == "faculty"
-    ).first()
+    user = auth.find_user_by_identifier(db, faculty_id)
 
     if not user:
         raise HTTPException(
@@ -527,14 +528,14 @@ def update_faculty_account(
     # Validate uniqueness if roll_no or email changed
     if payload.roll_no and payload.roll_no.strip().upper() != user.roll_no:
         clean_roll = payload.roll_no.strip().upper()
-        existing = db.query(models.User).filter(models.User.roll_no == clean_roll, models.User.id != faculty_id).first()
+        existing = db.query(models.User).filter(models.User.roll_no == clean_roll, models.User.id != user.id).first()
         if existing:
             raise HTTPException(status_code=400, detail=f"Roll number '{clean_roll}' already in use.")
         user.roll_no = clean_roll
 
     if payload.email and payload.email.strip().lower() != user.email:
         clean_email = payload.email.strip().lower()
-        existing = db.query(models.User).filter(models.User.email == clean_email, models.User.id != faculty_id).first()
+        existing = db.query(models.User).filter(models.User.email == clean_email, models.User.id != user.id).first()
         if existing:
             raise HTTPException(status_code=400, detail=f"Email '{clean_email}' already in use.")
         user.email = clean_email
@@ -605,7 +606,7 @@ def create_admin_user(
 ):
     """Allows SuperAdmin to provision any user into any role."""
     clean_roll = payload.roll_no.strip().upper()
-    clean_email = payload.email.strip().lower()
+    clean_email = (payload.email or "").strip().lower() or f"{clean_roll.lower()}@geohub.edu"
 
     existing = db.query(models.User).filter(
         (models.User.roll_no == clean_roll) | (models.User.email == clean_email)
@@ -614,8 +615,12 @@ def create_admin_user(
         raise HTTPException(status_code=400, detail=f"User with roll number '{clean_roll}' or email '{clean_email}' already exists.")
 
     norm_role = auth.normalize_role(payload.role)
-    pwd = (payload.password or "GeoHub2026!").strip()
+    default_pwd = "GeoHub2026!" if norm_role in ("faculty", "super_admin", "coordinator") else "geohub"
+    pwd = (payload.password or default_pwd).strip()
     hashed = auth.get_password_hash(pwd)
+
+    assigned_team = (payload.team or ("Management" if norm_role == "faculty" else "General")).strip()
+    assigned_post = payload.post or ("Faculty Advisor" if norm_role == "faculty" else "Student Member")
 
     new_user = models.User(
         roll_no=clean_roll,
@@ -623,32 +628,52 @@ def create_admin_user(
         name=payload.name.strip(),
         hashed_password=hashed,
         role=norm_role,
-        post=payload.post or ("Student Member" if norm_role == "student" else None),
+        post=assigned_post,
         department=payload.department or "Geoinformatics Engineering",
-        year_of_study=payload.year_of_study or "1st Year",
+        year_of_study=payload.year_of_study or ("Faculty Staff" if norm_role == "faculty" else "1st Year"),
         phone=payload.phone or "+91 94420 18820",
-        team=payload.team or "General",
-        team_role=payload.team_role or ("Member" if norm_role == "student" else "Officer"),
+        team=assigned_team,
+        team_role=payload.team_role or assigned_post,
         is_volunteer=bool(payload.is_volunteer),
         status="active"
     )
     db.add(new_user)
+    db.flush()
+    auth.sync_user_team_membership(db, new_user, assigned_team)
+
+    actor_id = current_user.id if current_user else "u_super_admin_sa01"
+    actor_name = current_user.name if current_user else "System SuperAdmin"
+    db.add(
+        models.AuditLog(
+            actor_id=actor_id,
+            actor_name=actor_name,
+            action="FACULTY_PROVISIONED" if norm_role == "faculty" else "MEMBER_ENROLLED",
+            target_type="user",
+            target_id=new_user.id,
+            target_name=new_user.name,
+            details=f"Provisioned {new_user.name} ({new_user.roll_no}) as {new_user.role} in {new_user.team}.",
+        )
+    )
     db.commit()
     db.refresh(new_user)
 
     try:
         from routers.sync_router import broadcast_sync_event
-        broadcast_sync_event("MEMBER_ENROLLED", {
-            "id": new_user.id,
-            "roll_no": new_user.roll_no,
-            "name": new_user.name,
-            "email": new_user.email,
-            "role": new_user.role,
-            "department": new_user.department,
-            "year_of_study": new_user.year_of_study,
-            "team": new_user.team,
-            "status": new_user.status,
-        })
+        broadcast_sync_event(
+            "FACULTY_PROVISIONED" if norm_role == "faculty" else "MEMBER_ENROLLED",
+            {
+                "id": new_user.id,
+                "roll_no": new_user.roll_no,
+                "name": new_user.name,
+                "email": new_user.email,
+                "role": new_user.role,
+                "post": new_user.post,
+                "department": new_user.department,
+                "year_of_study": new_user.year_of_study,
+                "team": new_user.team,
+                "status": new_user.status,
+            },
+        )
     except Exception:
         pass
 
@@ -662,20 +687,20 @@ def update_admin_user(
     current_user: Optional[models.User] = Depends(auth.get_optional_user)
 ):
     """Allows SuperAdmin to update any details of any user account."""
-    user = db.query(models.User).filter(models.User.id == user_id).first()
+    user = auth.find_user_by_identifier(db, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found.")
 
     if payload.roll_no and payload.roll_no.strip().upper() != user.roll_no:
         clean_roll = payload.roll_no.strip().upper()
-        existing = db.query(models.User).filter(models.User.roll_no == clean_roll, models.User.id != user_id).first()
+        existing = db.query(models.User).filter(models.User.roll_no == clean_roll, models.User.id != user.id).first()
         if existing:
             raise HTTPException(status_code=400, detail=f"Roll number '{clean_roll}' already in use.")
         user.roll_no = clean_roll
 
     if payload.email and payload.email.strip().lower() != user.email:
         clean_email = payload.email.strip().lower()
-        existing = db.query(models.User).filter(models.User.email == clean_email, models.User.id != user_id).first()
+        existing = db.query(models.User).filter(models.User.email == clean_email, models.User.id != user.id).first()
         if existing:
             raise HTTPException(status_code=400, detail=f"Email '{clean_email}' already in use.")
         user.email = clean_email
@@ -703,6 +728,7 @@ def update_admin_user(
     if payload.password and payload.password.strip():
         user.hashed_password = auth.get_password_hash(payload.password.strip())
 
+    auth.sync_user_team_membership(db, user, user.team)
     user.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(user)
@@ -715,7 +741,9 @@ def update_admin_user(
             "name": user.name,
             "email": user.email,
             "role": user.role,
+            "post": user.post,
             "department": user.department,
+            "year_of_study": user.year_of_study,
             "team": user.team,
             "status": user.status,
         })
@@ -731,9 +759,7 @@ def delete_admin_user(
     current_user: Optional[models.User] = Depends(auth.get_optional_user)
 ):
     """Allows SuperAdmin or Faculty to delete any non-SuperAdmin user account."""
-    user = db.query(models.User).filter(
-        (models.User.id == user_id) | (models.User.roll_no == user_id.upper())
-    ).first()
+    user = auth.find_user_by_identifier(db, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found.")
 
@@ -743,26 +769,31 @@ def delete_admin_user(
     actor_id = current_user.id if current_user else "u_super_admin_sa01"
     actor_name = current_user.name if current_user else "System SuperAdmin"
 
+    deleted_id = user.id
+    deleted_roll = user.roll_no
+    deleted_name = user.name
+
     audit = models.AuditLog(
         actor_id=actor_id,
         actor_name=actor_name,
         action="USER_DELETED",
         target_type="user",
-        target_id=user.id,
-        target_name=user.name,
-        details=f"SuperAdmin deleted user account {user.name} ({user.roll_no}).",
+        target_id=deleted_id,
+        target_name=deleted_name,
+        details=f"SuperAdmin deleted user account {deleted_name} ({deleted_roll}).",
     )
     db.add(audit)
+    auth.scrub_user_references(db, deleted_id)
     db.delete(user)
     db.commit()
 
     try:
         from routers.sync_router import broadcast_sync_event
-        broadcast_sync_event("MEMBER_DELETED", {"id": user_id, "name": user.name})
+        broadcast_sync_event("MEMBER_DELETED", {"id": deleted_id, "roll_no": deleted_roll, "name": deleted_name})
     except Exception:
         pass
 
-    return {"status": "success", "message": f"User '{user.name}' ({user_id}) successfully deleted."}
+    return {"status": "success", "message": f"User '{deleted_name}' ({deleted_roll or deleted_id}) successfully deleted."}
 
 @router.post("/users/{user_id}/reset-password")
 def reset_admin_user_password(
@@ -772,7 +803,7 @@ def reset_admin_user_password(
     current_user: Optional[models.User] = Depends(auth.get_optional_user)
 ):
     """Allows SuperAdmin to reset the password for any user account."""
-    user = db.query(models.User).filter(models.User.id == user_id).first()
+    user = auth.find_user_by_identifier(db, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found.")
 
@@ -856,13 +887,14 @@ def execute_batch_user_action(
         squad_name = (payload.value or "General").strip()
         for u in sanitized_users:
             u.team = squad_name
-            u.squad_memberships = json.dumps([{"squad": squad_name, "isLead": False}])
+            auth.sync_user_team_membership(db, u, squad_name)
             u.updated_at = datetime.utcnow()
             affected_count += 1
     elif action == "set_role":
         role_val = auth.normalize_role(payload.value or "student")
         for u in sanitized_users:
             u.role = role_val
+            auth.sync_user_team_membership(db, u, u.team)
             u.updated_at = datetime.utcnow()
             affected_count += 1
     elif action == "set_status":
@@ -890,6 +922,7 @@ def execute_batch_user_action(
             affected_count += 1
     elif action == "delete":
         for u in sanitized_users:
+            auth.scrub_user_references(db, u.id)
             db.delete(u)
             affected_count += 1
     else:

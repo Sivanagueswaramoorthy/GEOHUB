@@ -1,12 +1,12 @@
 {
-  "version": "1.6.82",
-  "version_code": 101,
+  "version": "1.6.83",
+  "version_code": 102,
   "apk_filename": "geohub-app.apk",
-  "release_notes": "Database-backed cross-device Student & Faculty enrollment sync, faster post-click login, and unified Faculty/SuperAdmin provisioning",
+  "release_notes": "Fixed Add, Update, and Delete student/faculty/squad flows with real-time multi-role sync, live TiDB Cloud persistence, and faster OTA fallback",
   "download_url": "https://raw.githubusercontent.com/Sivanagueswaramoorthy/GEOHUB/master/geohub-app.apk",
   "min_supported_version": "1.0.0",
   "released_at": "2026-12-12",
-  "file_size_bytes": 11008318,
+  "file_size_bytes": 11009602,
   "file_size_mb": "10.50 MB",
-  "sha256": "634EB5D8A1AB15C352AF181C4DC98E8F4249FD587ED340DF6CE50330159E8318"
+  "sha256": "67A5D379D842780486300542D84783ABC7EBA9D9C6FCFA0860B8BF12F054975D"
 }

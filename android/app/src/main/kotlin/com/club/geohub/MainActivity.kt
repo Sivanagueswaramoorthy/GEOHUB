@@ -112,11 +112,11 @@ class AndroidNetworkBridge(private val context: Context, private val webView: We
     @JavascriptInterface
     fun downloadAndInstallApk(apkUrl: String) {
         thread(start = true) {
-            val cdnFallbackUrl = "https://raw.githubusercontent.com/Sivanagueswaramoorthy/GEOHUB/main/geohub-app.apk"
+            val cdnFallbackUrl = "https://raw.githubusercontent.com/Sivanagueswaramoorthy/GEOHUB/master/geohub-app.apk"
             val initialUrl = if (apkUrl.startsWith("http://") || apkUrl.startsWith("https://")) {
                 apkUrl
             } else {
-                "https://raw.githubusercontent.com/Sivanagueswaramoorthy/GEOHUB/main" + if (apkUrl.startsWith("/")) apkUrl else "/$apkUrl"
+                "https://raw.githubusercontent.com/Sivanagueswaramoorthy/GEOHUB/master" + if (apkUrl.startsWith("/")) apkUrl else "/$apkUrl"
             }
 
             var downloadSuccess = false

@@ -376,3 +376,100 @@ def log_audit(
     )
     db.add(record)
     db.commit()
+
+
+def _safe_json_list(raw: Optional[str]) -> list:
+    if not raw:
+        return []
+    if isinstance(raw, list):
+        return list(raw)
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, list) else []
+    except Exception:
+        return []
+
+
+def find_user_by_identifier(db: Session, identifier: str) -> Optional[models.User]:
+    """Resolve a user record by primary ID, uppercase roll_no, or lowercase email."""
+    clean = (identifier or "").strip()
+    if not clean:
+        return None
+    return db.query(models.User).filter(
+        (models.User.id == clean)
+        | (models.User.roll_no == clean.upper())
+        | (models.User.email == clean.lower())
+    ).first()
+
+
+def is_lead_designation(role: Optional[str], post: Optional[str] = None) -> bool:
+    norm = normalize_role(role or "student")
+    p = (post or "").lower()
+    return (
+        norm in ("coordinator", "management", "documentation", "treasurer", "promotion", "faculty")
+        or "lead" in p
+        or "president" in p
+        or "advisor" in p
+    )
+
+
+def sync_user_team_membership(
+    db: Session,
+    user: models.User,
+    team_name: Optional[str],
+    is_lead: Optional[bool] = None,
+) -> None:
+    """Keep User.squad_memberships and Team.member_user_ids/admin_user_ids synchronized."""
+    raw_team = (team_name or "").strip()
+    inactive_teams = {"", "general", "no squad", "member", "platform governance"}
+    active_team = "" if raw_team.lower() in inactive_teams else raw_team
+    lead_flag = is_lead_designation(user.role, user.post) if is_lead is None else bool(is_lead)
+
+    if active_team:
+        user.squad_memberships = json.dumps([{"squad": active_team, "isLead": lead_flag}])
+    else:
+        user.squad_memberships = "[]"
+
+    teams = db.query(models.Team).all()
+    matched_team = None
+    for tm in teams:
+        members = [m for m in _safe_json_list(tm.member_user_ids) if m != user.id]
+        admins = [a for a in _safe_json_list(tm.admin_user_ids) if a != user.id]
+        if active_team and (tm.name.lower() == active_team.lower() or tm.id.lower() == active_team.lower()):
+            matched_team = tm
+            members.append(user.id)
+            if lead_flag:
+                admins.append(user.id)
+        tm.member_user_ids = json.dumps(members)
+        tm.admin_user_ids = json.dumps(admins)
+
+    if active_team and matched_team is None:
+        db.add(
+            models.Team(
+                id=active_team,
+                name=active_team,
+                description=f"{active_team} Squad workspace",
+                admin_user_ids=json.dumps([user.id] if lead_flag else []),
+                member_user_ids=json.dumps([user.id]),
+            )
+        )
+
+
+def scrub_user_references(db: Session, user_id: str) -> None:
+    """Cleanly remove a deleted user's references from squads, events, registrations, notifications, and QR sessions."""
+    for tm in db.query(models.Team).all():
+        members = [m for m in _safe_json_list(tm.member_user_ids) if m != user_id]
+        admins = [a for a in _safe_json_list(tm.admin_user_ids) if a != user_id]
+        tm.member_user_ids = json.dumps(members)
+        tm.admin_user_ids = json.dumps(admins)
+
+    for ev in db.query(models.Event).all():
+        vols = [v for v in _safe_json_list(ev.volunteer_user_ids) if v != user_id]
+        scanners = [s for s in _safe_json_list(ev.assigned_scanner_user_ids) if s != user_id]
+        ev.volunteer_user_ids = json.dumps(vols)
+        ev.assigned_scanner_user_ids = json.dumps(scanners)
+
+    db.query(models.EventRegistration).filter(models.EventRegistration.user_id == user_id).delete(synchronize_session=False)
+    db.query(models.JoinRequest).filter(models.JoinRequest.user_id == user_id).delete(synchronize_session=False)
+    db.query(models.Notification).filter(models.Notification.user_id == user_id).delete(synchronize_session=False)
+    db.query(models.QrSession).filter(models.QrSession.user_id == user_id).delete(synchronize_session=False)

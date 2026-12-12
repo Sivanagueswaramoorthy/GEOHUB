@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {
   UserModel,
   UserRole,
@@ -158,6 +158,15 @@ interface AppContextType {
   markAttendanceWithOtp: (params: { eventId: string; studentId: string; otp: string; phase?: 'entry' | 'exit' }) => OtpValidationResult;
   addStudentToTeam: (student: Omit<UserModel, 'uid'>) => Promise<{ synced: boolean; error?: string }>;
   removeMember: (userIdOrRollNo: string) => Promise<void>;
+  updateScholarProfile: (params: {
+    userIdOrRollNo: string;
+    role: UserRole;
+    post?: string;
+    squad?: string;
+    name?: string;
+    department?: string;
+    yearOfStudy?: string;
+  }) => Promise<UserModel>;
   updateUserRoleAndTeam: (uid: string, role: UserRole, team?: string, isVolunteer?: boolean, status?: UserStatus) => void;
   changeStudentPost: (
     userId: string,
@@ -242,6 +251,16 @@ export const DEFAULT_PLATFORM_MODULES: Record<string, boolean> = {
 };
 
 export const AppContext = createContext<AppContextType | undefined>(undefined);
+
+function safeParseJson<T>(raw: any, fallback: T): T {
+  if (raw === null || raw === undefined || raw === '') return fallback;
+  if (typeof raw !== 'string') return raw as T;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
 
 function loadPersistedState<T>(key: string, fallback: T): T {
   try {
@@ -394,6 +413,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     return false;
   });
+  const currentUserRef = useRef(currentUser);
+  currentUserRef.current = currentUser;
+  const isAuthenticatedRef = useRef(isAuthenticated);
+  isAuthenticatedRef.current = isAuthenticated;
   const [activeTab, setActiveTabState] = useState<string>('home');
   const [toast, setToast] = useState<{ message: string; type?: 'success' | 'error' | 'info' } | null>(null);
 
@@ -755,11 +778,83 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           teamRole: u.team_role || undefined,
           isVolunteer: Boolean(u.is_volunteer),
           status: u.status || 'active',
-          squadMemberships: u.squad_memberships
-            ? (typeof u.squad_memberships === 'string' ? JSON.parse(u.squad_memberships) : u.squad_memberships)
-            : [],
+          squadMemberships: safeParseJson(u.squad_memberships, []),
         }));
         setUsers(mappedUsers);
+
+        // Keep active authenticated user's role, post, squad, and status synchronized with database truth
+        const activeUser = currentUserRef.current;
+        if (isAuthenticatedRef.current && hasValidToken && activeUser && mappedUsers.length > 0) {
+          const matchedActive = mappedUsers.find(
+            (mu) =>
+              mu.uid === activeUser.uid ||
+              (activeUser.rollNo && mu.rollNo?.toUpperCase() === activeUser.rollNo.toUpperCase())
+          );
+
+          if (matchedActive) {
+            if (matchedActive.status === 'disabled') {
+              try {
+                localStorage.removeItem('geohub_auth_session');
+                sessionStorage.removeItem('geohub_auth_session');
+              } catch {}
+              apiClient.setToken(null);
+              setIsAuthenticated(false);
+              setActiveTabState('login');
+            } else if (
+              matchedActive.role !== activeUser.role ||
+              matchedActive.post !== activeUser.post ||
+              matchedActive.team !== activeUser.team ||
+              matchedActive.name !== activeUser.name ||
+              matchedActive.department !== activeUser.department ||
+              matchedActive.yearOfStudy !== activeUser.yearOfStudy
+            ) {
+              const syncedUser: UserModel = {
+                ...activeUser,
+                uid: matchedActive.uid,
+                name: matchedActive.name,
+                role: matchedActive.role,
+                post: matchedActive.post,
+                team: matchedActive.team,
+                department: matchedActive.department,
+                yearOfStudy: matchedActive.yearOfStudy,
+                squadMemberships: matchedActive.squadMemberships,
+              };
+              setCurrentUser(syncedUser);
+              try {
+                const rawLoc = localStorage.getItem('geohub_auth_session');
+                const rawSes = sessionStorage.getItem('geohub_auth_session');
+                if (rawLoc) {
+                  const s = JSON.parse(rawLoc);
+                  localStorage.setItem('geohub_auth_session', JSON.stringify({ ...s, user: syncedUser }));
+                }
+                if (rawSes) {
+                  const s = JSON.parse(rawSes);
+                  sessionStorage.setItem('geohub_auth_session', JSON.stringify({ ...s, user: syncedUser }));
+                }
+              } catch {}
+            }
+          } else if (activeUser.rollNo?.toUpperCase() !== 'SA01') {
+            let isInOutbox = false;
+            try {
+              const rawPending = localStorage.getItem('geohub_pending_user_sync');
+              if (rawPending) {
+                const list = JSON.parse(rawPending);
+                isInOutbox =
+                  Array.isArray(list) &&
+                  list.some((p: any) => p?.roll_no?.toUpperCase() === activeUser.rollNo?.toUpperCase());
+              }
+            } catch {}
+            if (!isInOutbox) {
+              try {
+                localStorage.removeItem('geohub_auth_session');
+                sessionStorage.removeItem('geohub_auth_session');
+              } catch {}
+              apiClient.setToken(null);
+              setIsAuthenticated(false);
+              setActiveTabState('login');
+            }
+          }
+        }
       }
 
       // 2. Authenticated Workspace Sync in parallel (1 round-trip instead of 12 sequential requests)
@@ -1090,11 +1185,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             } else if (type === 'MEMBER_ENROLLED' && data?.name) {
               syncWithBackend();
               showToast(`✓ New scholar enrolled: ${data.name}`, 'info');
+            } else if (type === 'USER_UPDATED' && data?.name) {
+              syncWithBackend();
+              showToast(`✓ Profile updated: ${data.name}`, 'info');
+            } else if (type === 'BATCH_USERS_UPDATED') {
+              syncWithBackend();
+              showToast('✓ Member records updated', 'info');
             } else if (type === 'MEMBER_DELETED') {
               syncWithBackend();
             } else if (type === 'FACULTY_PROVISIONED' && data?.name) {
               syncWithBackend();
               showToast(`✓ Faculty Advisor provisioned: ${data.name}`, 'info');
+            } else if (type === 'FACULTY_UPDATED' && data?.name) {
+              syncWithBackend();
+              showToast(`✓ Faculty record updated: ${data.name}`, 'info');
             } else if (type === 'FACULTY_DELETED') {
               syncWithBackend();
               showToast('Faculty account updated', 'info');
@@ -2382,8 +2486,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       await apiClient.deleteAdminUser(idToDelete);
     } catch (err: any) {
-      const msg = String(err?.message || '');
-      if (!msg.includes('not found') && !msg.includes('Connection timed out') && !msg.includes('Unable to reach server')) {
+      const msg = String(err?.message || '').toLowerCase();
+      const isIgnorable =
+        msg.includes('not found') ||
+        msg.includes('connection timed out') ||
+        msg.includes('unable to reach server');
+      if (!isIgnorable) {
         throw err;
       }
     }
@@ -2394,9 +2502,98 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           u.rollNo?.toUpperCase() !== userIdOrRollNo.toUpperCase()
       )
     );
+    setTeams((prev) =>
+      prev.map((t) => ({
+        ...t,
+        memberIds: (t.memberIds || []).filter((mid) => mid !== idToDelete),
+        leadIds: (t.leadIds || []).filter((lid) => lid !== idToDelete),
+      }))
+    );
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('geohub_refresh_data'));
     }
+  };
+
+  const updateScholarProfile = async (params: {
+    userIdOrRollNo: string;
+    role: UserRole;
+    post?: string;
+    squad?: string;
+    name?: string;
+    department?: string;
+    yearOfStudy?: string;
+  }): Promise<UserModel> => {
+    const cleanSquad =
+      !params.squad || params.squad.toLowerCase() === 'no squad' || params.squad.toLowerCase() === 'member'
+        ? 'General'
+        : params.squad;
+    const res = await apiClient.setUserRole(
+      params.userIdOrRollNo,
+      params.role,
+      params.post,
+      cleanSquad,
+      {
+        name: params.name,
+        department: params.department,
+        year_of_study: params.yearOfStudy,
+      }
+    );
+
+    const serverUser = res?.user;
+    let updatedModel: UserModel | null = null;
+    setUsers((prev) =>
+      prev.map((u) => {
+        const matches =
+          u.uid === params.userIdOrRollNo ||
+          u.rollNo?.toUpperCase() === params.userIdOrRollNo.toUpperCase();
+        if (!matches) return u;
+        updatedModel = {
+          ...u,
+          name: serverUser?.name || params.name || u.name,
+          role: (serverUser?.role || params.role) as UserRole,
+          post: serverUser?.post || params.post || u.post,
+          team: serverUser?.team || cleanSquad || u.team,
+          department: serverUser?.department || params.department || u.department,
+          yearOfStudy: serverUser?.year_of_study || params.yearOfStudy || u.yearOfStudy,
+          squadMemberships: safeParseJson(serverUser?.squad_memberships, u.squadMemberships || []),
+        };
+        return updatedModel;
+      })
+    );
+
+    if (
+      currentUser.uid === params.userIdOrRollNo ||
+      currentUser.rollNo?.toUpperCase() === params.userIdOrRollNo.toUpperCase()
+    ) {
+      setCurrentUser((prev) => ({
+        ...prev,
+        name: serverUser?.name || params.name || prev.name,
+        role: (serverUser?.role || params.role) as UserRole,
+        post: serverUser?.post || params.post || prev.post,
+        team: serverUser?.team || cleanSquad || prev.team,
+        department: serverUser?.department || params.department || prev.department,
+        yearOfStudy: serverUser?.year_of_study || params.yearOfStudy || prev.yearOfStudy,
+      }));
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('geohub_refresh_data'));
+    }
+    return (
+      updatedModel || {
+        ...currentUser,
+        uid: serverUser?.id || params.userIdOrRollNo,
+        rollNo: serverUser?.roll_no || params.userIdOrRollNo,
+        name: serverUser?.name || params.name || '',
+        email: serverUser?.email || '',
+        role: (serverUser?.role || params.role) as UserRole,
+        post: serverUser?.post || params.post,
+        team: serverUser?.team || cleanSquad,
+        department: serverUser?.department || params.department || 'Geoinformatics',
+        yearOfStudy: serverUser?.year_of_study || params.yearOfStudy || '2nd Year',
+        isVolunteer: false,
+      }
+    );
   };
 
   const completeProfileSetup = async (phone: string, email: string): Promise<boolean> => {
@@ -3153,6 +3350,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addAuditLog,
         enrollScholar,
         enrollScholarsBatch,
+        updateScholarProfile,
         completeProfileSetup,
         setUsers,
         setExpenses,

@@ -57,6 +57,9 @@ class RoleAssignRequest(BaseModel):
     tenure_end: Optional[datetime] = None
     team: Optional[str] = None
     is_volunteer: Optional[bool] = False
+    name: Optional[str] = None
+    department: Optional[str] = None
+    year_of_study: Optional[str] = None
 
 class TeamAdminAssignRequest(BaseModel):
     user_id: str
@@ -408,7 +411,7 @@ class UserAdminCreateRequest(BaseModel):
     team: Optional[str] = "General"
     team_role: Optional[str] = "Member"
     is_volunteer: Optional[bool] = False
-    password: Optional[str] = "GeoHub2026!"
+    password: Optional[str] = None
 
 class UserAdminUpdateRequest(BaseModel):
     name: Optional[str] = None

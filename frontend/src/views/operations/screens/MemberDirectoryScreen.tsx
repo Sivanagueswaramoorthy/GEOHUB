@@ -253,8 +253,11 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
   const [editName, setEditName] = useState('');
   const [editPost, setEditPost] = useState('Member');
   const [editSquad, setEditSquad] = useState('No Squad');
+  const [editDepartment, setEditDepartment] = useState('Geoinformatics');
+  const [editYear, setEditYear] = useState('2nd Year');
+  const [editError, setEditError] = useState<string | null>(null);
 
-  const { users, setUsers, enrollScholar, enrollScholarsBatch, removeMember, showToast, setCurrentUser } = useApp();
+  const { users, setUsers, enrollScholar, enrollScholarsBatch, removeMember, updateScholarProfile, showToast, setCurrentUser } = useApp();
   const [isSavingMember, setIsSavingMember] = useState(false);
   const [enrollError, setEnrollError] = useState<string | null>(null);
   const [members, setMembers] = useState<ScholarRecord[]>(() => {
@@ -427,11 +430,14 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
       }
       return;
     }
+    setEditError(null);
     setSelectedMemberToEdit(m);
     setEditName(m.name);
     const matched = matchPostOption(m.post, m.role);
     setEditPost(matched.post);
     setEditSquad(m.squad && m.squad !== 'General' ? m.squad : matched.defaultSquad);
+    setEditDepartment(m.department || 'Geoinformatics');
+    setEditYear(m.yearOfStudy || '2nd Year');
   };
 
   const handleEditPostChange = (chosenPost: string) => {
@@ -452,57 +458,87 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedMemberToEdit) return;
+    if (!selectedMemberToEdit || isSavingMember) return;
 
     const resolved = resolveRoleAndUI(editPost, editSquad);
     const targetRole = resolved.role;
     const finalPost = editPost.trim() || resolved.post;
     const finalSquad = editSquad || resolved.squad;
+    const finalName = editName.trim() || selectedMemberToEdit.name;
+    const finalDept = editDepartment.trim() || selectedMemberToEdit.department || 'Geoinformatics';
+    const finalYear = editYear || selectedMemberToEdit.yearOfStudy || '2nd Year';
 
-    const updated: ScholarRecord = {
-      ...selectedMemberToEdit,
-      name: editName.trim() || selectedMemberToEdit.name,
-      post: finalPost,
-      role: targetRole,
-      squad: finalSquad,
-    };
-
-    setUsers((prev) =>
-      prev.map((u) =>
-        u.uid === selectedMemberToEdit.uid
-          ? { ...u, name: updated.name, post: updated.post, team: updated.squad, role: targetRole as any }
-          : u
-      )
-    );
-
-    if (currentUser?.uid === selectedMemberToEdit.uid || currentUser?.rollNo === selectedMemberToEdit.rollNo) {
-      if (setCurrentUser) {
-        setCurrentUser({
-          ...currentUser,
-          name: updated.name,
-          post: updated.post,
-          team: updated.squad,
-          role: targetRole as any,
-        });
-      }
-    }
-
-    setMembers((prev) => prev.map((m) => (m.uid === selectedMemberToEdit.uid ? updated : m)));
-    onLogAudit('Member Directory', `Updated scholar profile for ${updated.name} to ${updated.post} (${targetRole}) in ${updated.squad}`);
-
+    setEditError(null);
+    setIsSavingMember(true);
     try {
       const targetId = selectedMemberToEdit.rollNo || selectedMemberToEdit.uid;
-      await apiClient.setUserRole(targetId, targetRole, updated.post, updated.squad);
-    } catch (err: any) {
-      console.warn('[MemberDirectory] Cloud role sync notice:', err?.message || err);
-    }
+      if (updateScholarProfile) {
+        await updateScholarProfile({
+          userIdOrRollNo: targetId,
+          role: targetRole as any,
+          post: finalPost,
+          squad: finalSquad,
+          name: finalName,
+          department: finalDept,
+          yearOfStudy: finalYear,
+        });
+      } else {
+        await apiClient.setUserRole(targetId, targetRole, finalPost, finalSquad, {
+          name: finalName,
+          department: finalDept,
+          year_of_study: finalYear,
+        });
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.uid === selectedMemberToEdit.uid
+              ? { ...u, name: finalName, post: finalPost, team: finalSquad, department: finalDept, yearOfStudy: finalYear, role: targetRole as any }
+              : u
+          )
+        );
+      }
 
-    setSelectedMemberToEdit(null);
-    setNotice(`Updated record for ${updated.name} to ${updated.post}.`);
-    if (showToast) {
-      showToast(`✓ Updated ${updated.name} to ${updated.post}! UI Role: ${resolved.uiTitle}`);
+      const updated: ScholarRecord = {
+        ...selectedMemberToEdit,
+        name: finalName,
+        post: finalPost,
+        role: targetRole,
+        squad: finalSquad,
+        department: finalDept,
+        yearOfStudy: finalYear,
+      };
+
+      if (currentUser?.uid === selectedMemberToEdit.uid || currentUser?.rollNo === selectedMemberToEdit.rollNo) {
+        if (setCurrentUser) {
+          setCurrentUser({
+            ...currentUser,
+            name: updated.name,
+            post: updated.post,
+            team: updated.squad,
+            department: updated.department,
+            yearOfStudy: updated.yearOfStudy,
+            role: targetRole as any,
+          });
+        }
+      }
+
+      setMembers((prev) => prev.map((m) => (m.uid === selectedMemberToEdit.uid ? updated : m)));
+      onLogAudit('Member Directory', `Updated scholar profile for ${updated.name} to ${updated.post} (${targetRole}) in ${updated.squad}`);
+
+      setSelectedMemberToEdit(null);
+      setNotice(`Updated record for ${updated.name} to ${updated.post}.`);
+      if (showToast) {
+        showToast(`✓ Updated ${updated.name} to ${updated.post}! UI Role: ${resolved.uiTitle}`);
+      }
+      setTimeout(() => setNotice(null), 3500);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to update scholar profile in database.';
+      setEditError(msg);
+      if (showToast) {
+        showToast(msg);
+      }
+    } finally {
+      setIsSavingMember(false);
     }
-    setTimeout(() => setNotice(null), 3500);
   };
 
   const handleConfirmRemove = async () => {
@@ -1343,6 +1379,43 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
               </select>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#051F20] mb-1">
+                  Department
+                </label>
+                <input
+                  type="text"
+                  value={editDepartment}
+                  onChange={(e) => setEditDepartment(e.target.value)}
+                  className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs text-[#051F20] bg-[#F6FBF7]"
+                  style={{ minHeight: '44px' }}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#051F20] mb-1">
+                  Year of Study
+                </label>
+                <select
+                  value={editYear}
+                  onChange={(e) => setEditYear(e.target.value)}
+                  className="w-full p-2.5 rounded-xl border border-[#DAF1DE] text-xs font-bold text-[#051F20] bg-[#F6FBF7] outline-none"
+                  style={{ minHeight: '44px' }}
+                >
+                  <option value="1st Year">1st Year</option>
+                  <option value="2nd Year">2nd Year</option>
+                  <option value="3rd Year">3rd Year</option>
+                  <option value="4th Year">4th Year</option>
+                </select>
+              </div>
+            </div>
+
+            {editError && (
+              <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] text-xs font-bold">
+                {editError}
+              </div>
+            )}
+
             {/* Dynamic Role UI Interface Preview Card */}
             {(() => {
               const resolved = resolveRoleAndUI(editPost, editSquad);
@@ -1374,7 +1447,8 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#DAF1DE]">
               <button
                 type="button"
-                onClick={() => setSelectedMemberToEdit(null)}
+                disabled={isSavingMember}
+                onClick={() => { setEditError(null); setSelectedMemberToEdit(null); }}
                 className="update-modal-btn-secondary"
                 style={{ flex: '0 0 auto' }}
               >
@@ -1382,10 +1456,11 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
               </button>
               <button
                 type="submit"
+                disabled={isSavingMember}
                 className="update-modal-btn-primary"
                 style={{ flex: '0 0 auto' }}
               >
-                Save Changes
+                {isSavingMember ? 'Saving...' : 'Save Changes'}
               </button>
             </div>
           </form>

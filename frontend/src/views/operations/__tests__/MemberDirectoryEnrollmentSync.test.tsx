@@ -20,6 +20,7 @@ describe('MemberDirectoryScreen DB-Backed Enrollment & Error Handling', () => {
   const mockEnrollScholar = vi.fn();
   const mockEnrollScholarsBatch = vi.fn();
   const mockRemoveMember = vi.fn();
+  const mockUpdateScholarProfile = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -48,6 +49,7 @@ describe('MemberDirectoryScreen DB-Backed Enrollment & Error Handling', () => {
       enrollScholar: mockEnrollScholar,
       enrollScholarsBatch: mockEnrollScholarsBatch,
       removeMember: mockRemoveMember,
+      updateScholarProfile: mockUpdateScholarProfile,
       showToast: mockShowToast,
       setCurrentUser: vi.fn(),
     } as any);
@@ -194,6 +196,87 @@ describe('MemberDirectoryScreen DB-Backed Enrollment & Error Handling', () => {
           expect.objectContaining({ rollNo: '24GEO802', role: 'student' }),
         ])
       );
+    });
+  });
+
+  it('awaits updateScholarProfile when editing scholar profile and keeps modal open on rejection', async () => {
+    mockUpdateScholarProfile.mockRejectedValueOnce(new Error('Permission denied in DB'));
+
+    render(
+      <MemberDirectoryScreen
+        readOnly={false}
+        currentUser={{
+          uid: 'u_fac1',
+          rollNo: 'FAC01',
+          name: 'Dr. Faculty',
+          email: 'fac01@geohub.edu',
+          role: 'faculty',
+          post: 'Faculty Advisor',
+        } as any}
+        onLogAudit={mockOnLogAudit}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId('btn-edit-member-u_stu1'));
+    const nameInput = screen.getByDisplayValue('Ananya Verma');
+    fireEvent.change(nameInput, { target: { value: 'Ananya Edited' } });
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => {
+      expect(mockUpdateScholarProfile).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userIdOrRollNo: '24GEO001',
+          name: 'Ananya Edited',
+        })
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Permission denied in DB/i)).toBeTruthy();
+    });
+    expect(mockOnLogAudit).not.toHaveBeenCalled();
+
+    // Now resolve cleanly
+    mockUpdateScholarProfile.mockResolvedValueOnce({
+      uid: 'u_stu1',
+      rollNo: '24GEO001',
+      name: 'Ananya Edited',
+      role: 'student',
+    });
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => {
+      expect(mockOnLogAudit).toHaveBeenCalledWith(
+        'Member Directory',
+        expect.stringContaining('Updated scholar profile for Ananya Edited')
+      );
+    });
+  });
+
+  it('awaits removeMember when Faculty confirms removing a scholar', async () => {
+    mockRemoveMember.mockResolvedValueOnce(undefined);
+
+    render(
+      <MemberDirectoryScreen
+        readOnly={false}
+        currentUser={{
+          uid: 'u_fac1',
+          rollNo: 'FAC01',
+          name: 'Dr. Faculty',
+          email: 'fac01@geohub.edu',
+          role: 'faculty',
+          post: 'Faculty Advisor',
+        } as any}
+        onLogAudit={mockOnLogAudit}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId('btn-remove-member-u_stu1'));
+    const confirmBtns = screen.getAllByRole('button', { name: /confirm|remove/i });
+    fireEvent.click(confirmBtns[confirmBtns.length - 1]);
+
+    await waitFor(() => {
+      expect(mockRemoveMember).toHaveBeenCalledWith('24GEO001');
     });
   });
 });

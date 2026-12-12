@@ -97,7 +97,7 @@ export const FeaturesTab: React.FC<FeaturesTabProps> = ({
         name: studentName.trim(),
         year: studentYear,
         department: studentDept.trim(),
-        email: `${studentRollNo.toLowerCase().trim()}@college.edu`,
+        email: `${studentRollNo.toLowerCase().trim()}@geohub.edu`,
       });
 
       setLastAdded({
@@ -145,7 +145,7 @@ export const FeaturesTab: React.FC<FeaturesTabProps> = ({
         name: facultyName.trim(),
         department: facultyDept.trim(),
         designation: facultyDesignation.trim(),
-        email: `${facultyName.toLowerCase().replace(/\s+/g, '.')}@college.edu`,
+        email: `${facultyRollNo.toLowerCase().trim()}@geohub.edu`,
       });
 
       setLastAdded({
