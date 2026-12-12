@@ -175,8 +175,8 @@ export const LoginCard: React.FC<LoginCardProps> = ({
         if (nextFailures >= 5) {
           setLockoutSeconds(60);
           setAuthError('Too many attempts. Try again in 60s.');
-        } else {
-          setAuthError('Roll number or password is incorrect. Try again.');
+        } else if (!errorState?.message) {
+          setAuthError((prev) => prev || 'Roll number or password is incorrect. Try again.');
         }
         triggerShake();
       } else {

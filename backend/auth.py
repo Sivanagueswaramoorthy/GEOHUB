@@ -11,8 +11,8 @@ from config import settings
 from database import get_db
 import models
 
-# Password hashing
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+# Password hashing (10 bcrypt rounds balances strong security with ~4x faster hash/verify throughput)
+pwd_context = CryptContext(schemes=["bcrypt"], bcrypt__rounds=10, deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login")
 
 # Load central permissions matrix (Single Source of Truth)

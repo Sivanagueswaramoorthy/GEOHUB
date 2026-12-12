@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { AnimatedNumber, EmptyState, PopupModal } from '../../../components/shared';
 import { useApp } from '../../../context/AppContext';
+import { apiClient } from '../../../api/client';
 import { ScholarRecord } from './MemberDirectoryScreen';
 
 export interface SquadsScreenProps {
@@ -108,31 +109,54 @@ export const SquadsScreen: React.FC<SquadsScreenProps> = ({
     };
   }, [selectedSquadId, onSubViewChange]);
 
-  const handleEnrollMember = (e: React.FormEvent) => {
+  const handleEnrollMember = async (e: React.FormEvent) => {
     e.preventDefault();
-    const foundUser = (users || []).find((u) => u.rollNo === newMemberRoll || u.email?.startsWith(newMemberRoll.toLowerCase()));
+    const cleanRoll = newMemberRoll.trim().toUpperCase();
+    const foundUser = (users || []).find(
+      (u) => u.rollNo?.toUpperCase() === cleanRoll || u.email?.toLowerCase().startsWith(cleanRoll.toLowerCase())
+    );
     const finalName = foundUser?.name || newMemberName.trim();
     if (!finalName || !selectedSquadId) return;
 
-    const enrolled = enrollScholar({
-      name: finalName,
-      rollNo: newMemberRoll || foundUser?.rollNo,
-      email: foundUser?.email,
-      role: 'student',
-      squad: selectedSquadId,
-      post: `${selectedSquadId} Associate`,
-    });
+    try {
+      let enrolledName = finalName;
+      let enrolledRoll = cleanRoll || foundUser?.rollNo || '';
 
-    onLogAudit('Squads', `Enrolled ${enrolled.name} (${newMemberRoll || enrolled.rollNo || ''}) into ${selectedSquadId} squad`);
+      if (foundUser) {
+        const targetPost = `${selectedSquadId} Associate`;
+        await apiClient.setUserRole(foundUser.rollNo || foundUser.uid, foundUser.role, targetPost, selectedSquadId);
+        enrolledName = foundUser.name;
+        enrolledRoll = foundUser.rollNo || '';
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('geohub_refresh_data'));
+        }
+      } else {
+        const enrolled = await enrollScholar({
+          name: finalName,
+          rollNo: cleanRoll || undefined,
+          role: 'student',
+          squad: selectedSquadId,
+          post: `${selectedSquadId} Associate`,
+        });
+        enrolledName = enrolled.name;
+        enrolledRoll = enrolled.rollNo || cleanRoll || '';
+      }
 
-    setShowAddModal(false);
-    setNewMemberRoll('');
-    setNewMemberName('');
-    setNotice(`Enrolled ${enrolled.name} into ${selectedSquadId} squad.`);
-    if (showToast) {
-      showToast(`✓ Enrolled ${enrolled.name} into ${selectedSquadId} squad!`);
+      onLogAudit('Squads', `Enrolled ${enrolledName} (${enrolledRoll}) into ${selectedSquadId} squad`);
+
+      setShowAddModal(false);
+      setNewMemberRoll('');
+      setNewMemberName('');
+      setNotice(`Enrolled ${enrolledName} into ${selectedSquadId} squad.`);
+      if (showToast) {
+        showToast(`✓ Enrolled ${enrolledName} into ${selectedSquadId} squad!`);
+      }
+      setTimeout(() => setNotice(null), 3500);
+    } catch (err: any) {
+      const msg = err?.message || 'Unable to enroll member into squad.';
+      setNotice(msg);
+      if (showToast) showToast(msg);
     }
-    setTimeout(() => setNotice(null), 3500);
   };
 
   // If a squad is clicked, show its roster drilldown

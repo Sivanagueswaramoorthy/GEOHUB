@@ -156,7 +156,8 @@ interface AppContextType {
   overrideAttendance: (recordId: string, newStatus: AttendanceStatus, reason: string) => { success: boolean; message: string };
   publishEventOtp: (eventId: string, otp: string, expiresAt: number, phase?: 'entry' | 'exit') => void;
   markAttendanceWithOtp: (params: { eventId: string; studentId: string; otp: string; phase?: 'entry' | 'exit' }) => OtpValidationResult;
-  addStudentToTeam: (student: Omit<UserModel, 'uid'>) => void;
+  addStudentToTeam: (student: Omit<UserModel, 'uid'>) => Promise<{ synced: boolean; error?: string }>;
+  removeMember: (userIdOrRollNo: string) => Promise<void>;
   updateUserRoleAndTeam: (uid: string, role: UserRole, team?: string, isVolunteer?: boolean, status?: UserStatus) => void;
   changeStudentPost: (
     userId: string,
@@ -206,7 +207,21 @@ interface AppContextType {
     department?: string;
     yearOfStudy?: string;
     isLead?: boolean;
-  }) => UserModel;
+    password?: string;
+  }) => Promise<UserModel & { syncedToDb?: boolean; queuedOffline?: boolean }>;
+  enrollScholarsBatch: (
+    items: Array<{
+      name: string;
+      role?: UserRole;
+      squad: string;
+      post?: string;
+      rollNo: string;
+      email?: string;
+      department?: string;
+      yearOfStudy?: string;
+      password?: string;
+    }>
+  ) => Promise<{ created: UserModel[]; skippedRollNos: string[]; syncedToDb: boolean }>;
   completeProfileSetup: (phone: string, email: string) => Promise<boolean>;
   setUsers: React.Dispatch<React.SetStateAction<UserModel[]>>;
   setExpenses: React.Dispatch<React.SetStateAction<ExpenseItem[]>>;
@@ -645,8 +660,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsSyncing(true);
     setSyncStatus((prev) => (prev === 'connected' ? 'syncing' : prev));
     try {
-      // 1. Sync Events (Public)
-      const liveEvents = await apiClient.getEvents().catch(() => null);
+      // Flush any offline pending student/faculty enrollments FIRST so they reach TiDB immediately
+      if (typeof window !== 'undefined') {
+        try {
+          const rawPending = localStorage.getItem('geohub_pending_user_sync');
+          if (rawPending) {
+            const pendingList = JSON.parse(rawPending);
+            if (Array.isArray(pendingList) && pendingList.length > 0) {
+              const flushRes = await apiClient.enrollUsersBatch(pendingList).catch(() => null);
+              if (flushRes) {
+                localStorage.removeItem('geohub_pending_user_sync');
+              }
+            }
+          }
+        } catch {}
+      }
+
+      // 1. Core Public Sync in parallel (single round-trip)
+      const [eventsRes, teamsRes, modulesRes, usersRes] = await Promise.allSettled([
+        apiClient.getEvents(),
+        apiClient.getTeams(),
+        apiClient.getPlatformModules(),
+        apiClient.getUsers().catch(() => apiClient.getAdminUsers()),
+      ]);
+
+      const liveEvents = eventsRes.status === 'fulfilled' ? eventsRes.value : null;
       if (Array.isArray(liveEvents)) {
         setEvents((prev) => {
           const prevMap = new Map(prev.map((ev) => [ev.id, ev]));
@@ -682,8 +720,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       }
 
-      // 2. Sync Squads & Teams (Public)
-      const liveTeams = await apiClient.getTeams().catch(() => null);
+      const liveTeams = teamsRes.status === 'fulfilled' ? teamsRes.value : null;
       if (Array.isArray(liveTeams)) {
         setTeams((prev) => prev.map((t) => {
           const matched = liveTeams.find((lt: any) => lt.name.toLowerCase() === t.name.toLowerCase() || lt.id === t.id);
@@ -697,17 +734,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }));
       }
 
-      // 3. Sync Platform Module Toggles (Public)
-      const liveModules = await apiClient.getPlatformModules().catch(() => null);
+      const liveModules = modulesRes.status === 'fulfilled' ? modulesRes.value : null;
       if (liveModules && typeof liveModules === 'object' && !Array.isArray(liveModules)) {
         setPlatformModules((prev) => ({ ...prev, ...liveModules }));
       }
 
-      // 4. Sync Users & Official Chapter Roster (Public from TiDB Cloud with Dual Fallback)
-      let liveUsers = await apiClient.getUsers().catch(() => null);
-      if (!Array.isArray(liveUsers)) {
-        liveUsers = await apiClient.getAdminUsers().catch(() => null);
-      }
+      const liveUsers = usersRes.status === 'fulfilled' ? usersRes.value : null;
       if (Array.isArray(liveUsers)) {
         const mappedUsers: UserModel[] = liveUsers.map((u: any): UserModel => ({
           uid: u.id,
@@ -730,11 +762,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setUsers(mappedUsers);
       }
 
-      // Authenticated Data Synchronization: Only query if user has an active backend JWT
+      // 2. Authenticated Workspace Sync in parallel (1 round-trip instead of 12 sequential requests)
       if (hasValidToken) {
+        const [
+          tasksRes,
+          budgetRes,
+          expensesRes,
+          auditsRes,
+          meetingsRes,
+          forumRes,
+          stockRes,
+          galleryRes,
+          notifsRes,
+          campaignsRes,
+          postsRes,
+          newsRes,
+        ] = await Promise.allSettled([
+          apiClient.getTasks('all'),
+          apiClient.getBudgetRequests(),
+          apiClient.getExpenses(),
+          apiClient.getAuditLogs(),
+          apiClient.getMeetings(),
+          apiClient.getForumMessages(),
+          apiClient.getStockItems(),
+          apiClient.getGalleryItems(),
+          apiClient.getNotifications(),
+          apiClient.getCampaigns(),
+          apiClient.getPosts(),
+          apiClient.getDailyNews(),
+        ]);
 
-        // 5. Sync Duty Tasks
-        const liveTasks = await apiClient.getTasks('all').catch(() => null);
+        const liveTasks = tasksRes.status === 'fulfilled' ? tasksRes.value : null;
         if (Array.isArray(liveTasks)) {
           setTasks(liveTasks.map((t: any): TaskModel => ({
             id: t.id,
@@ -754,8 +812,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           })));
         }
 
-        // 6. Sync Treasury Budget Requests
-        const liveBudget = await apiClient.getBudgetRequests().catch(() => null);
+        const liveBudget = budgetRes.status === 'fulfilled' ? budgetRes.value : null;
         if (Array.isArray(liveBudget)) {
           setBudgetRequests(liveBudget.map((b: any): BudgetChangeRequest => ({
             id: b.id,
@@ -769,8 +826,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           })));
         }
 
-        // 7. Sync Official Financial Ledger Expenses
-        const liveExpenses = await apiClient.getExpenses().catch(() => null);
+        const liveExpenses = expensesRes.status === 'fulfilled' ? expensesRes.value : null;
         if (Array.isArray(liveExpenses)) {
           setExpenses(liveExpenses.map((exp: any): ExpenseItem => ({
             id: exp.id,
@@ -787,8 +843,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           })));
         }
 
-        // 8. Sync Governance Audit Logs
-        const liveAudits = await apiClient.getAuditLogs().catch(() => null);
+        const liveAudits = auditsRes.status === 'fulfilled' ? auditsRes.value : null;
         if (Array.isArray(liveAudits)) {
           setAuditLogs(liveAudits.map((a: any): AuditLogItem => ({
             id: a.id,
@@ -803,8 +858,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           })));
         }
 
-        // 9. Sync Meetings & MoM
-        const liveMeetings = await apiClient.getMeetings().catch(() => null);
+        const liveMeetings = meetingsRes.status === 'fulfilled' ? meetingsRes.value : null;
         if (Array.isArray(liveMeetings)) {
           setMeetings(liveMeetings.map((m: any): MeetingModel => ({
             id: m.id,
@@ -824,8 +878,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           })));
         }
 
-        // 10. Sync Campus Forum Messages
-        const liveForum = await apiClient.getForumMessages().catch(() => null);
+        const liveForum = forumRes.status === 'fulfilled' ? forumRes.value : null;
         if (Array.isArray(liveForum)) {
           setForumMessages(liveForum.map((fm: any): ForumMessage => ({
             id: fm.id,
@@ -844,8 +897,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           })));
         }
 
-        // 11. Sync Inventory & Stock
-        const liveStock = await apiClient.getStockItems().catch(() => null);
+        const liveStock = stockRes.status === 'fulfilled' ? stockRes.value : null;
         if (Array.isArray(liveStock)) {
           setStockItems(liveStock.map((s: any): StockItem => ({
             id: s.id,
@@ -861,8 +913,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           })));
         }
 
-        // 12. Sync Media & Gallery
-        const liveGallery = await apiClient.getGalleryItems().catch(() => null);
+        const liveGallery = galleryRes.status === 'fulfilled' ? galleryRes.value : null;
         if (Array.isArray(liveGallery)) {
           setGallery(liveGallery.map((g: any): GalleryItem => ({
             id: g.id,
@@ -880,8 +931,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           })));
         }
 
-        // 13. Sync Notifications & Campus Broadcasts
-        const liveNotifs = await apiClient.getNotifications().catch(() => null);
+        const liveNotifs = notifsRes.status === 'fulfilled' ? notifsRes.value : null;
         if (Array.isArray(liveNotifs)) {
           setNotifications(liveNotifs.map((n: any): NotificationModel => ({
             id: n.id,
@@ -893,8 +943,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           })));
         }
 
-        // 14. Sync Chapter Campaigns
-        const liveCampaigns = await apiClient.getCampaigns().catch(() => null);
+        const liveCampaigns = campaignsRes.status === 'fulfilled' ? campaignsRes.value : null;
         if (Array.isArray(liveCampaigns) && liveCampaigns.length > 0) {
           setCampaigns(liveCampaigns.map((c: any): CampaignPlan => ({
             id: c.id,
@@ -909,8 +958,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           })));
         }
 
-        // 15. Sync Social Media Posts
-        const livePosts = await apiClient.getPosts().catch(() => null);
+        const livePosts = postsRes.status === 'fulfilled' ? postsRes.value : null;
         if (Array.isArray(livePosts) && livePosts.length > 0) {
           setPosts(livePosts.map((p: any): SocialPost => ({
             id: p.id,
@@ -926,8 +974,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           })));
         }
 
-        // 16. Sync Daily News Bulletin
-        const liveNews = await apiClient.getDailyNews().catch(() => null);
+        const liveNews = newsRes.status === 'fulfilled' ? newsRes.value : null;
         if (Array.isArray(liveNews) && liveNews.length > 0) {
           setDailyNews(liveNews.map((dn: any): DailyNewsItem => ({
             id: dn.id,
@@ -944,14 +991,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
-        setSyncStatus('connected');
-        setLastSyncedAt(new Date());
-      } catch {
-        // Resilient fallback keeps local cache when server is starting up or offline
-        setSyncStatus('offline');
-      } finally {
-        setIsSyncing(false);
-      }
+      setSyncStatus('connected');
+      setLastSyncedAt(new Date());
+    } catch {
+      // Resilient fallback keeps local cache when server is starting up or offline
+      setSyncStatus('offline');
+    } finally {
+      setIsSyncing(false);
+    }
     },
     []
   );
@@ -1041,10 +1088,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             } else if (type === 'EVENT_CANCELLED' && data?.title) {
               showToast(`Event cancelled: ${data.title}`, 'info');
             } else if (type === 'MEMBER_ENROLLED' && data?.name) {
+              syncWithBackend();
               showToast(`✓ New scholar enrolled: ${data.name}`, 'info');
+            } else if (type === 'MEMBER_DELETED') {
+              syncWithBackend();
             } else if (type === 'FACULTY_PROVISIONED' && data?.name) {
+              syncWithBackend();
               showToast(`✓ Faculty Advisor provisioned: ${data.name}`, 'info');
             } else if (type === 'FACULTY_DELETED') {
+              syncWithBackend();
               showToast('Faculty account updated', 'info');
             } else if (type === 'MODULE_STATUS_CHANGED' && data) {
               setPlatformModules((prev) => ({ ...prev, ...data }));
@@ -1056,6 +1108,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             } else if (type === 'CAMPAIGN_UPDATED' || type === 'DOCUMENT_UPLOADED') {
               showToast('✓ Chapter records updated', 'info');
             } else if (type === 'MEMBER_CLEARANCE_UPDATED') {
+              syncWithBackend();
               showToast('Member permissions updated', 'info');
             } else if (type === 'SYSTEM_STATUS_CHANGED' && data) {
               if (typeof data.is_backend_active === 'boolean') {
@@ -1144,16 +1197,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch {}
     };
 
+    // Avoid triggering heavy 16-call workspace sync on the Login screen so Sign In never competes for bandwidth
+    if (!isAuthenticated) {
+      return;
+    }
+
     pollSystemStatus();
     syncWithBackend();
 
-    // Fast foreground polling every 6s when active
+    // Fast foreground polling every 8s when authenticated and visible
     const pollInterval = setInterval(() => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         pollSystemStatus();
         syncWithBackend();
       }
-    }, 6000);
+    }, 8000);
 
     // On-focus & visibility change: immediately pull updates when user unlocks phone or switches back
     const handleVisibilityOrFocus = () => {
@@ -1184,7 +1242,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [syncWithBackend]);
+  }, [syncWithBackend, isAuthenticated]);
 
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -2001,9 +2059,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
-  const addStudentToTeam = (studentData: Omit<UserModel, 'uid'>) => {
+  const queuePendingUserSync = (payload: any) => {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = localStorage.getItem('geohub_pending_user_sync');
+      const list = raw ? JSON.parse(raw) : [];
+      const arr = Array.isArray(list) ? list : [];
+      const filtered = arr.filter((item: any) => item?.roll_no?.toUpperCase() !== payload.roll_no?.toUpperCase());
+      filtered.push(payload);
+      localStorage.setItem('geohub_pending_user_sync', JSON.stringify(filtered));
+    } catch {}
+  };
+
+  const addStudentToTeam = async (studentData: Omit<UserModel, 'uid'>): Promise<{ synced: boolean; error?: string }> => {
     const cleanRollNo = studentData.rollNo ? studentData.rollNo.trim().toUpperCase() : `24GEO${Math.floor(100 + Math.random() * 900)}`;
-    const cleanEmail = studentData.email?.trim() || `${cleanRollNo.toLowerCase()}@geohub.edu`;
+    const cleanEmail = (studentData.email?.trim() || `${cleanRollNo.toLowerCase()}@geohub.edu`).toLowerCase();
     const cleanName = studentData.name.trim();
     const tempUid = `u_${Date.now()}`;
 
@@ -2022,61 +2092,67 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: new Date().toISOString(),
     };
 
-    setUsers((prev) => {
-      const filtered = prev.filter((u) => u.rollNo !== cleanRollNo);
-      return [...filtered, newStudent];
-    });
+    const apiPayload = {
+      name: cleanName,
+      roll_no: cleanRollNo,
+      email: cleanEmail,
+      role: 'student',
+      team: newStudent.team || 'General',
+      post: newStudent.post,
+      department: newStudent.department || 'Geoinformatics Engineering',
+      year_of_study: newStudent.yearOfStudy || '1st Year',
+      password: 'geohub',
+    };
 
-    if (newStudent.team) {
-      setTeams((prev) =>
-        prev.map((tm) => {
-          if (tm.name.toLowerCase() === newStudent.team?.toLowerCase()) {
-            return { ...tm, memberIds: [...new Set([...tm.memberIds, tempUid])] };
-          }
-          return tm;
-        })
-      );
-    }
-
-    addAuditLog({
-      actorId: currentUser.uid,
-      actorName: currentUser.name,
-      action: 'student_added',
-      targetType: 'user',
-      targetId: tempUid,
-      targetName: newStudent.name,
-      details: `Added student ${newStudent.name} (${cleanRollNo}) with default credentials (password: geohub)`,
-    });
-
-    // Direct asynchronous TiDB Cloud persistence with cross-device sync broadcast
-    apiClient
-      .enrollUser({
-        name: cleanName,
-        roll_no: cleanRollNo,
-        email: cleanEmail,
-        role: 'student',
-        team: newStudent.team || 'General',
-        post: newStudent.post,
-        department: newStudent.department || 'Geoinformatics Engineering',
-        year_of_study: newStudent.yearOfStudy || '1st Year',
-        password: 'geohub',
-      })
-      .then((res) => {
-        if (res?.id) {
-          setUsers((prev) =>
-            prev.map((u) => (u.rollNo === cleanRollNo ? { ...u, uid: res.id, createdAt: res.created_at || u.createdAt } : u))
-          );
-        }
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('geohub_refresh_data'));
-        }
-      })
-      .catch((err) => {
-        console.warn('[AppContext] Could not persist student to TiDB Cloud:', err?.message);
+    try {
+      const res = await apiClient.enrollUser(apiPayload);
+      const committedStudent: UserModel = {
+        ...newStudent,
+        uid: res?.id || tempUid,
+        createdAt: res?.created_at || newStudent.createdAt,
+      };
+      setUsers((prev) => [...prev.filter((u) => u.rollNo !== cleanRollNo), committedStudent]);
+      if (committedStudent.team) {
+        setTeams((prev) =>
+          prev.map((tm) =>
+            tm.name.toLowerCase() === committedStudent.team?.toLowerCase()
+              ? { ...tm, memberIds: [...new Set([...tm.memberIds, committedStudent.uid])] }
+              : tm
+          )
+        );
+      }
+      addAuditLog({
+        actorId: currentUser.uid,
+        actorName: currentUser.name,
+        action: 'student_added',
+        targetType: 'user',
+        targetId: committedStudent.uid,
+        targetName: committedStudent.name,
+        details: `Enrolled student ${committedStudent.name} (${cleanRollNo}) in TiDB (password: geohub)`,
       });
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('geohub_refresh_data'));
+      }
+      return { synced: true };
+    } catch (err: any) {
+      const errMsg = String(err?.message || '');
+      const isNetworkErr =
+        errMsg.includes('Connection timed out') ||
+        errMsg.includes('Unable to reach server') ||
+        errMsg.includes('Failed to fetch') ||
+        errMsg.includes('NetworkError');
+
+      if (!isNetworkErr && errMsg) {
+        return { synced: false, error: errMsg };
+      }
+
+      queuePendingUserSync(apiPayload);
+      setUsers((prev) => [...prev.filter((u) => u.rollNo !== cleanRollNo), newStudent]);
+      return { synced: false, error: 'Queued offline — will sync to database when online' };
+    }
   };
 
-  const enrollScholar = (data: {
+  const enrollScholar = async (data: {
     name: string;
     role?: UserRole;
     squad: string;
@@ -2086,18 +2162,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     department?: string;
     yearOfStudy?: string;
     isLead?: boolean;
-  }): UserModel => {
+    password?: string;
+  }): Promise<UserModel & { syncedToDb?: boolean; queuedOffline?: boolean }> => {
     const cleanName = data.name.trim();
     const rawSquad = (data.squad || 'General').trim();
-    const cleanSquad = rawSquad.toLowerCase() === 'member' ? 'General' : (rawSquad || 'General');
+    const cleanSquad =
+      rawSquad.toLowerCase() === 'member' || rawSquad.toLowerCase() === 'no squad'
+        ? 'General'
+        : rawSquad || 'General';
     const newUid = `u_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-    const cleanRollNo = data.rollNo?.trim() || `24GEO${Math.floor(100 + Math.random() * 900)}`;
-    const cleanEmail =
-      data.email?.trim() || `${cleanName.toLowerCase().replace(/\s+/g, '.')}@geohub.edu`;
+    const cleanRollNo = (data.rollNo?.trim() || `24GEO${Math.floor(100 + Math.random() * 900)}`).toUpperCase();
+    const cleanEmail = (
+      data.email?.trim() || `${cleanRollNo.toLowerCase()}@geohub.edu`
+    ).toLowerCase();
 
-    const scholarRole = data.role || 'student';
-    const defaultPost = scholarRole === 'student' ? 'Student Member' : (data.isLead ? `${cleanSquad} Lead` : `${cleanSquad} Associate`);
-    const defaultTeamRole = scholarRole === 'student' ? 'Member' : (data.isLead ? `${cleanSquad} Lead` : `${cleanSquad} Associate`);
+    const scholarRole = (data.role || 'student') as UserRole;
+    const defaultPost =
+      scholarRole === 'faculty'
+        ? 'Faculty Advisor'
+        : scholarRole === 'student'
+        ? 'Student Member'
+        : data.isLead
+        ? `${cleanSquad} Lead`
+        : `${cleanSquad} Associate`;
+    const defaultTeamRole =
+      scholarRole === 'faculty'
+        ? 'Faculty Advisor'
+        : scholarRole === 'student'
+        ? 'Member'
+        : data.isLead
+        ? `${cleanSquad} Lead`
+        : `${cleanSquad} Associate`;
+    const defaultPassword =
+      data.password?.trim() || (scholarRole === 'faculty' ? 'GeoHub2026!' : 'geohub');
 
     const newScholar: UserModel = {
       uid: newUid,
@@ -2109,37 +2206,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       rollNo: cleanRollNo,
       email: cleanEmail,
       department: data.department || 'Geoinformatics Engineering',
-      yearOfStudy: data.yearOfStudy || '2nd Year',
-      isVolunteer: true,
+      yearOfStudy: data.yearOfStudy || (scholarRole === 'faculty' ? 'Faculty Staff' : '2nd Year'),
+      isVolunteer: scholarRole !== 'faculty',
       hasCompletedProfileSetup: false,
       status: 'active',
       createdAt: new Date().toISOString(),
     };
 
-    setUsers((prev) => [newScholar, ...prev]);
-
-    if (cleanSquad) {
-      setTeams((prev) =>
-        prev.map((tm) => {
-          if (tm.name.toLowerCase() === cleanSquad.toLowerCase()) {
-            return { ...tm, memberIds: [...new Set([...tm.memberIds, newUid])] };
-          }
-          return tm;
-        })
-      );
-    }
-
-    addAuditLog({
-      actorId: currentUser.uid,
-      actorName: currentUser.name,
-      action: 'scholar_enrolled',
-      targetType: 'user',
-      targetId: newUid,
-      targetName: cleanName,
-      details: `Enrolled ${cleanName} (${cleanRollNo}) into ${cleanSquad} squad as ${newScholar.post}`,
-    });
-
-    apiClient.enrollUser({
+    const apiPayload = {
       name: cleanName,
       roll_no: cleanRollNo,
       email: cleanEmail,
@@ -2148,14 +2222,181 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       post: newScholar.post,
       department: newScholar.department,
       year_of_study: newScholar.yearOfStudy,
-      password: 'geohub',
-    }).then(() => {
+      password: defaultPassword,
+    };
+
+    try {
+      const res = await apiClient.enrollUser(apiPayload);
+      const committedUser: UserModel & { syncedToDb?: boolean } = {
+        ...newScholar,
+        uid: res?.id || newUid,
+        rollNo: res?.roll_no || cleanRollNo,
+        role: (res?.role || scholarRole) as UserRole,
+        createdAt: res?.created_at || newScholar.createdAt,
+        syncedToDb: true,
+      };
+
+      setUsers((prev) => [committedUser, ...prev.filter((u) => u.rollNo?.toUpperCase() !== cleanRollNo)]);
+      if (cleanSquad) {
+        setTeams((prev) =>
+          prev.map((tm) =>
+            tm.name.toLowerCase() === cleanSquad.toLowerCase()
+              ? { ...tm, memberIds: [...new Set([...tm.memberIds, committedUser.uid])] }
+              : tm
+          )
+        );
+      }
+
+      addAuditLog({
+        actorId: currentUser.uid,
+        actorName: currentUser.name,
+        action: scholarRole === 'faculty' ? 'FACULTY_PROVISIONED' : 'scholar_enrolled',
+        targetType: 'user',
+        targetId: committedUser.uid,
+        targetName: cleanName,
+        details: `Synced ${cleanName} (${cleanRollNo}) into database as ${committedUser.post} (${committedUser.role})`,
+      });
+
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('geohub_refresh_data'));
       }
-    }).catch(() => {});
+      return committedUser;
+    } catch (err: any) {
+      const errMsg = String(err?.message || '');
+      const isNetworkErr =
+        errMsg.includes('Connection timed out') ||
+        errMsg.includes('Unable to reach server') ||
+        errMsg.includes('Failed to fetch') ||
+        errMsg.includes('NetworkError');
 
-    return newScholar;
+      if (!isNetworkErr) {
+        // Explicit server rejection (e.g. duplicate roll number, 403 permission) — do NOT fake local success
+        throw err;
+      }
+
+      // Network offline: queue durable sync outbox entry and save locally until reconnected
+      queuePendingUserSync(apiPayload);
+      setUsers((prev) => [newScholar, ...prev.filter((u) => u.rollNo?.toUpperCase() !== cleanRollNo)]);
+      showToast(`Cloud unreachable — queued ${cleanRollNo} for automatic database sync`, 'info');
+      return { ...newScholar, syncedToDb: false, queuedOffline: true };
+    }
+  };
+
+  const enrollScholarsBatch = async (
+    items: Array<{
+      name: string;
+      role?: UserRole;
+      squad: string;
+      post?: string;
+      rollNo: string;
+      email?: string;
+      department?: string;
+      yearOfStudy?: string;
+      password?: string;
+    }>
+  ): Promise<{ created: UserModel[]; skippedRollNos: string[]; syncedToDb: boolean }> => {
+    const apiItems = items.map((item) => {
+      const cleanRoll = item.rollNo.trim().toUpperCase();
+      const roleVal = (item.role || 'student') as UserRole;
+      return {
+        name: item.name.trim(),
+        roll_no: cleanRoll,
+        email: (item.email?.trim() || `${cleanRoll.toLowerCase()}@geohub.edu`).toLowerCase(),
+        role: roleVal,
+        post: item.post || 'Member',
+        team: item.squad === 'No Squad' || item.squad === 'Member' ? 'General' : item.squad || 'General',
+        team_role: item.post || 'Member',
+        department: item.department || 'Geoinformatics Engineering',
+        year_of_study: item.yearOfStudy || '1st Year',
+        password: item.password || 'geohub',
+      };
+    });
+
+    try {
+      const res = await apiClient.enrollUsersBatch(apiItems);
+      const createdModels: UserModel[] = (res.created || []).map((u: any) => ({
+        uid: u.id,
+        rollNo: u.roll_no,
+        name: u.name,
+        email: u.email,
+        role: (u.role || 'student') as UserRole,
+        post: u.post || 'Member',
+        team: u.team || 'General',
+        department: u.department || 'Geoinformatics Engineering',
+        yearOfStudy: u.year_of_study || '1st Year',
+        isVolunteer: Boolean(u.is_volunteer),
+        status: 'active',
+        hasCompletedProfileSetup: false,
+        createdAt: u.created_at || new Date().toISOString(),
+      }));
+
+      if (createdModels.length > 0) {
+        const createdRolls = new Set(createdModels.map((m) => m.rollNo?.toUpperCase()));
+        setUsers((prev) => [...createdModels, ...prev.filter((u) => !createdRolls.has(u.rollNo?.toUpperCase()))]);
+      }
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('geohub_refresh_data'));
+      }
+      return {
+        created: createdModels,
+        skippedRollNos: res.skipped_roll_nos || [],
+        syncedToDb: true,
+      };
+    } catch (err: any) {
+      const errMsg = String(err?.message || '');
+      const isNetworkErr =
+        errMsg.includes('Connection timed out') ||
+        errMsg.includes('Unable to reach server') ||
+        errMsg.includes('Failed to fetch') ||
+        errMsg.includes('NetworkError');
+      if (!isNetworkErr) {
+        throw err;
+      }
+      const fallbackUsers: UserModel[] = apiItems.map((p) => {
+        queuePendingUserSync(p);
+        return {
+          uid: `u_${Date.now()}_${p.roll_no}`,
+          rollNo: p.roll_no,
+          name: p.name,
+          email: p.email,
+          role: (p.role as UserRole) || 'student',
+          post: p.post,
+          team: p.team,
+          department: p.department,
+          yearOfStudy: p.year_of_study,
+          isVolunteer: false,
+          status: 'active',
+        };
+      });
+      setUsers((prev) => [...fallbackUsers, ...prev]);
+      return { created: fallbackUsers, skippedRollNos: [], syncedToDb: false };
+    }
+  };
+
+  const removeMember = async (userIdOrRollNo: string): Promise<void> => {
+    const target = users.find(
+      (u) => u.uid === userIdOrRollNo || u.rollNo?.toUpperCase() === userIdOrRollNo.toUpperCase()
+    );
+    const idToDelete = target?.uid || userIdOrRollNo;
+    try {
+      await apiClient.deleteAdminUser(idToDelete);
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (!msg.includes('not found') && !msg.includes('Connection timed out') && !msg.includes('Unable to reach server')) {
+        throw err;
+      }
+    }
+    setUsers((prev) =>
+      prev.filter(
+        (u) =>
+          u.uid !== idToDelete &&
+          u.rollNo?.toUpperCase() !== userIdOrRollNo.toUpperCase()
+      )
+    );
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('geohub_refresh_data'));
+    }
   };
 
   const completeProfileSetup = async (phone: string, email: string): Promise<boolean> => {
@@ -2871,6 +3112,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         publishEventOtp,
         markAttendanceWithOtp,
         addStudentToTeam,
+        removeMember,
         updateUserRoleAndTeam,
         changeStudentPost,
         createMeeting,
@@ -2910,6 +3152,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         auditLogs,
         addAuditLog,
         enrollScholar,
+        enrollScholarsBatch,
         completeProfileSetup,
         setUsers,
         setExpenses,

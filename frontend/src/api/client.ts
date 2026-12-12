@@ -87,6 +87,8 @@ class ApiClient {
   }> {
     const baseUrl = this.getBaseUrl();
     const startTime = performance.now();
+    const controller = new AbortController();
+    const healthTimeout = setTimeout(() => controller.abort(), 4500);
     try {
       // Test either health endpoint or base
       const testUrl = baseUrl.endsWith('/api')
@@ -95,10 +97,12 @@ class ApiClient {
       const res = await fetch(testUrl, {
         method: 'GET',
         cache: 'no-store',
+        signal: controller.signal,
         headers: {
           'ngrok-skip-browser-warning': 'true',
         },
       });
+      clearTimeout(healthTimeout);
       const data = await res.json().catch(() => ({}));
       const latencyMs = Math.round(performance.now() - startTime);
       return {
@@ -111,6 +115,7 @@ class ApiClient {
         maintenance_mode: data.maintenance_mode,
       };
     } catch (e: any) {
+      clearTimeout(healthTimeout);
       return { ok: false, message: e?.message || 'Connection refused' };
     }
   }
@@ -174,7 +179,7 @@ class ApiClient {
     return this.token;
   }
 
-  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  private async request<T>(endpoint: string, options: RequestInit = {}, timeoutMs?: number): Promise<T> {
     const baseUrl = this.getBaseUrl();
     const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
     const url = `${baseUrl}${cleanEndpoint}`;
@@ -192,7 +197,8 @@ class ApiClient {
 
     const isTest = typeof import.meta !== 'undefined' && import.meta.env?.MODE === 'test';
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), isTest ? 100 : 30000);
+    const effectiveTimeout = timeoutMs ?? (isTest ? 100 : 12000);
+    const timeoutId = setTimeout(() => controller.abort(), effectiveTimeout);
 
     try {
       const response = await fetch(url, {
@@ -263,10 +269,15 @@ class ApiClient {
   }
 
   public async login(identifier: string, password: string) {
-    const res = await this.request<{ access_token: string; user: any }>('/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ identifier, password }),
-    });
+    const isTest = typeof import.meta !== 'undefined' && import.meta.env?.MODE === 'test';
+    const res = await this.request<{ access_token: string; user: any }>(
+      '/auth/login',
+      {
+        method: 'POST',
+        body: JSON.stringify({ identifier, password }),
+      },
+      isTest ? 100 : 10000
+    );
     if (res.access_token) {
       this.setToken(res.access_token);
     }
@@ -293,6 +304,17 @@ class ApiClient {
       method: 'POST',
       body: JSON.stringify(userData),
     });
+  }
+
+  public async enrollUsersBatch(users: any[]) {
+    return await this.request<{ created: any[]; skipped_roll_nos: string[] }>(
+      '/auth/users/batch',
+      {
+        method: 'POST',
+        body: JSON.stringify({ users }),
+      },
+      25000
+    );
   }
 
   public async setUserRole(userId: string, role: string, post?: string, team?: string) {

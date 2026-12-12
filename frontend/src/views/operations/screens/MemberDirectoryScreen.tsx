@@ -254,7 +254,9 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
   const [editPost, setEditPost] = useState('Member');
   const [editSquad, setEditSquad] = useState('No Squad');
 
-  const { users, setUsers, enrollScholar, showToast, setCurrentUser } = useApp();
+  const { users, setUsers, enrollScholar, enrollScholarsBatch, removeMember, showToast, setCurrentUser } = useApp();
+  const [isSavingMember, setIsSavingMember] = useState(false);
+  const [enrollError, setEnrollError] = useState<string | null>(null);
   const [members, setMembers] = useState<ScholarRecord[]>(() => {
     return (users || [])
       .filter((u) => !isSuperAdminAccount(u))
@@ -503,8 +505,8 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
     setTimeout(() => setNotice(null), 3500);
   };
 
-  const handleConfirmRemove = () => {
-    if (!selectedMemberToRemove) return;
+  const handleConfirmRemove = async () => {
+    if (!selectedMemberToRemove || isSavingMember) return;
     if (isSuperAdminAccount(selectedMemberToRemove)) {
       if (showToast) {
         showToast('Protection Invariant: SuperAdmin root authority cannot be deleted by any role.');
@@ -512,17 +514,31 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
       setSelectedMemberToRemove(null);
       return;
     }
-    setUsers((prev) => prev.filter((u) => u.uid !== selectedMemberToRemove.uid && !isSuperAdminAccount(u)));
-    setMembers((prev) => prev.filter((m) => m.uid !== selectedMemberToRemove.uid));
-    onLogAudit('Member Directory', `Removed member ${selectedMemberToRemove.name} (${selectedMemberToRemove.squad})`);
-    setNotice(`Removed ${selectedMemberToRemove.name} from directory.`);
-    setSelectedMemberToRemove(null);
-    setTimeout(() => setNotice(null), 3500);
+    setIsSavingMember(true);
+    try {
+      if (removeMember) {
+        await removeMember(selectedMemberToRemove.rollNo || selectedMemberToRemove.uid);
+      } else {
+        setUsers((prev) => prev.filter((u) => u.uid !== selectedMemberToRemove.uid && !isSuperAdminAccount(u)));
+      }
+      setMembers((prev) => prev.filter((m) => m.uid !== selectedMemberToRemove.uid));
+      onLogAudit('Member Directory', `Removed member ${selectedMemberToRemove.name} (${selectedMemberToRemove.squad})`);
+      setNotice(`Removed ${selectedMemberToRemove.name} from directory.`);
+      setSelectedMemberToRemove(null);
+      setTimeout(() => setNotice(null), 3500);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to remove member from database.';
+      setNotice(msg);
+      if (showToast) showToast(msg);
+      setSelectedMemberToRemove(null);
+    } finally {
+      setIsSavingMember(false);
+    }
   };
 
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newRollNo.trim() || !newName.trim()) return;
+    if (!newRollNo.trim() || !newName.trim() || isSavingMember) return;
 
     const cleanRoll = newRollNo.trim().toUpperCase();
     const cleanName = newName.trim();
@@ -532,54 +548,67 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
     const assignedRole = resolved.role as any;
     const assignedSquad = newSquad || resolved.squad;
     const assignedPost = newPost.trim() || resolved.post;
+    const defaultPwd = assignedRole === 'faculty' ? 'GeoHub2026!' : 'geohub';
 
-    const enrolled = enrollScholar({
-      name: cleanName,
-      rollNo: cleanRoll,
-      email: cleanEmail,
-      role: assignedRole,
-      squad: assignedSquad,
-      post: assignedPost,
-      department: newDept.trim() || 'Geoinformatics',
-      yearOfStudy: newYear,
-    });
-
+    setEnrollError(null);
+    setIsSavingMember(true);
     try {
-      await apiClient.setUserRole(cleanRoll, assignedRole, assignedPost, assignedSquad);
+      const enrolled = await enrollScholar({
+        name: cleanName,
+        rollNo: cleanRoll,
+        email: cleanEmail,
+        role: assignedRole,
+        squad: assignedSquad,
+        post: assignedPost,
+        department: newDept.trim() || 'Geoinformatics',
+        yearOfStudy: newYear,
+      });
+
+      onLogAudit('Member Directory', `Enrolled scholar: ${enrolled.name} (${cleanRoll}) as ${assignedPost} (${assignedRole}) in ${assignedSquad}`);
+
+      setShowAddModal(false);
+      setNewRollNo('');
+      setNewName('');
+      setNewEmail('');
+      setNewPost('Member');
+      setNewSquad('No Squad');
+
+      const syncNote = enrolled.queuedOffline ? ' (Queued offline for DB sync)' : '';
+      setNotice(`Enrolled ${enrolled.name} (${cleanRoll}) as ${assignedPost}. Login: ${cleanRoll} | Password: ${defaultPwd}${syncNote}`);
+      if (showToast) {
+        showToast(
+          enrolled.queuedOffline
+            ? `✓ ${enrolled.name} saved offline and queued for DB sync.`
+            : `✓ ${enrolled.name} enrolled in database as ${assignedPost}! Login: ${cleanRoll} | Password: ${defaultPwd}`
+        );
+      }
+      setTimeout(() => setNotice(null), 5000);
     } catch (err: any) {
-      console.warn('[MemberDirectory] Cloud role sync notice:', err?.message || err);
+      const msg = err?.message || 'Unable to enroll member in database.';
+      setEnrollError(msg);
+      if (showToast) {
+        showToast(msg);
+      }
+    } finally {
+      setIsSavingMember(false);
     }
-
-    onLogAudit('Member Directory', `Enrolled scholar: ${enrolled.name} (${cleanRoll}) as ${assignedPost} (${assignedRole}) in ${assignedSquad}`);
-
-    setShowAddModal(false);
-    setNewRollNo('');
-    setNewName('');
-    setNewEmail('');
-    setNewPost('Member');
-    setNewSquad('No Squad');
-    setNotice(`Enrolled ${enrolled.name} (${cleanRoll}) as ${assignedPost}. Login: ${cleanRoll} | Password: geohub`);
-    if (showToast) {
-      showToast(`✓ Scholar ${enrolled.name} enrolled as ${assignedPost}! Access: ${resolved.uiTitle}`);
-    }
-    setTimeout(() => setNotice(null), 4000);
   };
 
-  const handleBulkAddMember = (e: React.FormEvent) => {
+  const handleBulkAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (bulkCount <= 0) return;
+    if (bulkCount <= 0 || isSavingMember) return;
 
     const fromNum = parseInt(bulkFrom, 10);
     const toNum = parseInt(bulkTo, 10);
-
+    const items = [];
     for (let i = fromNum; i <= toNum; i++) {
       const padded = i.toString().padStart(bulkFrom.length, '0');
       const roll = `${bulkPrefix}${padded}`.toUpperCase();
-      enrollScholar({
+      items.push({
         name: `Scholar ${roll}`,
         rollNo: roll,
         email: `${roll.toLowerCase()}@geohub.edu`,
-        role: 'student',
+        role: 'student' as const,
         squad: 'Member',
         post: 'Member',
         department: bulkDept.trim() || 'Geoinformatics',
@@ -587,14 +616,38 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
       });
     }
 
-    onLogAudit('Member Directory', `Batch enrolled ${bulkCount} students (${bulkPrefix}${bulkFrom} - ${bulkPrefix}${bulkTo}) as Members`);
+    setEnrollError(null);
+    setIsSavingMember(true);
+    try {
+      const result = enrollScholarsBatch
+        ? await enrollScholarsBatch(items)
+        : { created: [], skippedRollNos: [], syncedToDb: false };
+      const createdCount = result.created.length;
+      const skippedCount = result.skippedRollNos.length;
 
-    setShowAddModal(false);
-    setNotice(`Batch enrolled ${bulkCount} students. Default Password: geohub`);
-    if (showToast) {
-      showToast(`✓ Batch enrolled ${bulkCount} students as Members! Password: geohub`);
+      onLogAudit(
+        'Member Directory',
+        `Batch enrolled ${createdCount} students (${bulkPrefix}${bulkFrom} - ${bulkPrefix}${bulkTo})${skippedCount ? `, skipped ${skippedCount} existing` : ''}`
+      );
+
+      setShowAddModal(false);
+      const summary = result.syncedToDb
+        ? `Batch enrolled ${createdCount} students in database${skippedCount ? ` (${skippedCount} already existed)` : ''}. Default Password: geohub`
+        : `Batch queued ${createdCount} students offline for DB sync. Default Password: geohub`;
+      setNotice(summary);
+      if (showToast) {
+        showToast(`✓ ${summary}`);
+      }
+      setTimeout(() => setNotice(null), 5000);
+    } catch (err: any) {
+      const msg = err?.message || 'Batch enrollment failed.';
+      setEnrollError(msg);
+      if (showToast) {
+        showToast(msg);
+      }
+    } finally {
+      setIsSavingMember(false);
     }
-    setTimeout(() => setNotice(null), 4000);
   };
 
   // Rebuilt Full-Screen Add Student Page (Zero duplicate back button when managed by parent)
@@ -637,7 +690,7 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
           <div className="flex items-center gap-1.5 p-1 bg-white/90 rounded-2xl border border-[#8EB69B]/40 shrink-0 self-start sm:self-center shadow-xs">
             <button
               type="button"
-              onClick={() => setEnrollMode('single')}
+              onClick={() => { setEnrollError(null); setEnrollMode('single'); }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 enrollMode === 'single'
                   ? 'bg-[#051F20] text-white shadow-xs'
@@ -648,7 +701,7 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setEnrollMode('bulk')}
+              onClick={() => { setEnrollError(null); setEnrollMode('bulk'); }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 enrollMode === 'bulk'
                   ? 'bg-[#051F20] text-white shadow-xs'
@@ -659,6 +712,12 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
             </button>
           </div>
         </div>
+
+        {enrollError && (
+          <div className="p-3.5 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] text-xs font-bold">
+            {enrollError}
+          </div>
+        )}
 
         {/* 2. Rebuilt Enrollment Form */}
         {enrollMode === 'single' ? (
@@ -829,17 +888,18 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
                 <div className="flex items-center justify-end gap-2.5 w-full sm:w-auto">
                   <button
                     type="button"
-                    onClick={() => setShowAddModal(false)}
-                    className="h-11 px-4 sm:px-5 rounded-full border border-[#8EB69B]/60 bg-white text-xs font-bold text-[#235347] hover:bg-[#DAF1DE]/30 hover:border-[#235347] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0 text-center"
+                    disabled={isSavingMember}
+                    onClick={() => { setEnrollError(null); setShowAddModal(false); }}
+                    className="h-11 px-4 sm:px-5 rounded-full border border-[#8EB69B]/60 bg-white text-xs font-bold text-[#235347] hover:bg-[#DAF1DE]/30 hover:border-[#235347] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0 text-center disabled:opacity-40"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    disabled={!newRollNo.trim() || !newName.trim()}
+                    disabled={!newRollNo.trim() || !newName.trim() || isSavingMember}
                     className="flex-1 sm:flex-none h-11 px-5 sm:px-6 rounded-full bg-[#163832] text-white text-xs font-bold hover:bg-[#0B2B26] active:scale-[0.98] shadow-[0_4px_14px_rgba(22,56,50,0.22)] disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
                   >
-                    <span>Confirm Enrollment</span>
+                    <span>{isSavingMember ? 'Syncing to Database...' : 'Confirm Enrollment'}</span>
                     <CheckCircle2 size={16} className="shrink-0 text-[#8EB69B]" />
                   </button>
                 </div>
@@ -942,17 +1002,18 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
                 <div className="flex items-center justify-end gap-2.5 w-full sm:w-auto">
                   <button
                     type="button"
-                    onClick={() => setShowAddModal(false)}
-                    className="h-11 px-4 sm:px-5 rounded-full border border-[#8EB69B]/60 bg-white text-xs font-bold text-[#235347] hover:bg-[#DAF1DE]/30 hover:border-[#235347] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0 text-center"
+                    disabled={isSavingMember}
+                    onClick={() => { setEnrollError(null); setShowAddModal(false); }}
+                    className="h-11 px-4 sm:px-5 rounded-full border border-[#8EB69B]/60 bg-white text-xs font-bold text-[#235347] hover:bg-[#DAF1DE]/30 hover:border-[#235347] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0 text-center disabled:opacity-40"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    disabled={bulkCount <= 0}
+                    disabled={bulkCount <= 0 || isSavingMember}
                     className="flex-1 sm:flex-none h-11 px-5 sm:px-6 rounded-full bg-[#163832] text-white text-xs font-bold hover:bg-[#0B2B26] active:scale-[0.98] shadow-[0_4px_14px_rgba(22,56,50,0.22)] disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
                   >
-                    <span>Enroll {bulkCount} Scholars</span>
+                    <span>{isSavingMember ? 'Syncing Batch to DB...' : `Enroll ${bulkCount} Scholars`}</span>
                     <CheckCircle2 size={16} className="shrink-0 text-[#8EB69B]" />
                   </button>
                 </div>

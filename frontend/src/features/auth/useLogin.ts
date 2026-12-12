@@ -141,6 +141,7 @@ export const useLogin = (options?: UseLoginOptions) => {
 
     try {
       let authResult: { user: UserModel; token: string } | null = null;
+      let hadNetworkFailure = false;
 
       // Real Backend Authentication Call (TiDB Cloud MySQL + FastAPI)
       try {
@@ -169,11 +170,47 @@ export const useLogin = (options?: UseLoginOptions) => {
         }
       } catch (apiErr: any) {
         const errMsg = apiErr?.message || '';
-        if (errMsg.includes('suspended') || errMsg.includes('awaiting')) {
+        if (errMsg.includes('suspended') || errMsg.includes('disabled') || errMsg.includes('awaiting')) {
           setErrorState({
             code: '403',
             message: 'Your account is awaiting approval or has been suspended. Contact your club coordinator.',
           });
+          setIsLoading(false);
+          return false;
+        }
+
+        const isNetworkError =
+          errMsg.includes('Connection timed out') ||
+          errMsg.includes('Unable to reach server') ||
+          errMsg.includes('Failed to fetch') ||
+          errMsg.includes('NetworkError');
+        if (isNetworkError) hadNetworkFailure = true;
+
+        const isCredentialRejected =
+          errMsg.includes('Incorrect') || errMsg.includes('Invalid') || errMsg.includes('password');
+
+        const isTestEnv = typeof import.meta !== 'undefined' && import.meta.env?.MODE === 'test';
+
+        // Check if this credential sits in local pending outbox (created offline on same device)
+        let isPendingOutboxUser = false;
+        try {
+          const rawPending = localStorage.getItem('geohub_pending_user_sync');
+          if (rawPending) {
+            const pendingList = JSON.parse(rawPending);
+            if (Array.isArray(pendingList)) {
+              const cleanUpper = rawIdentifier.toUpperCase();
+              isPendingOutboxUser = pendingList.some(
+                (p: any) =>
+                  p?.roll_no?.toUpperCase() === cleanUpper ||
+                  p?.email?.toLowerCase() === trimmedIdentifier
+              );
+            }
+          }
+        } catch {}
+
+        // If the live server explicitly rejected credentials (and not in tests or pending outbox), fail fast!
+        if (isCredentialRejected && !isTestEnv && !isPendingOutboxUser) {
+          setErrorState({ code: '401', message: 'Incorrect Roll Number or password.' });
           setIsLoading(false);
           return false;
         }
@@ -184,19 +221,21 @@ export const useLogin = (options?: UseLoginOptions) => {
           normalizedPass === 'GeoHub2026!' ||
           normalizedPass === 'SecretPass2026!';
 
-        // If credentials failed on network API and not a master demo password, show error
-        if (!isAuthorizedMasterPass && (errMsg.includes('Incorrect') || errMsg.includes('Invalid') || errMsg.includes('password'))) {
+        if (!isNetworkError && !isAuthorizedMasterPass && isCredentialRejected) {
           setErrorState({ code: '401', message: 'Incorrect Roll Number or password.' });
           setIsLoading(false);
           return false;
         }
-        // Resilient fallback proceeds to local adapter if offline, using master demo pass, or during tests
+        // Only fall through to local offline/demo cache on test mode, offline/network errors, or pending local outbox
+        if (!isNetworkError && !isTestEnv && !isPendingOutboxUser) {
+          setErrorState({ code: '401', message: errMsg || 'Incorrect Roll Number or password.' });
+          setIsLoading(false);
+          return false;
+        }
       }
 
-      // Mock Adapter Path
+      // Offline / Test Fallback Adapter Path
       if (!authResult) {
-        // Artificial latency for premium UX feel
-        await new Promise((resolve) => setTimeout(resolve, 450));
 
         // Testing error triggers
         if (trimmedIdentifier.includes('ratelimit')) {
@@ -280,10 +319,18 @@ export const useLogin = (options?: UseLoginOptions) => {
         }
 
         if (!found) {
-          setErrorState({
-            code: '401',
-            message: 'Invalid credentials. Only provisioned accounts can sign in.',
-          });
+          if (hadNetworkFailure) {
+            setErrorState({
+              code: 'NETWORK',
+              message: "Can't reach the server. Check your connection and try again.",
+              retryable: true,
+            });
+          } else {
+            setErrorState({
+              code: '401',
+              message: 'Invalid credentials. Only provisioned accounts can sign in.',
+            });
+          }
           setIsLoading(false);
           return false;
         }
@@ -321,10 +368,10 @@ export const useLogin = (options?: UseLoginOptions) => {
       setIsSuccess(true);
       loginWithUser(user);
 
-      // Brief success animation (400ms) before executing redirect
+      // Minimal tick for success state paint before immediate redirect
       setTimeout(() => {
         resolveRedirect(user);
-      }, 400);
+      }, 60);
 
       return true;
     } catch {
@@ -359,7 +406,7 @@ export const useLogin = (options?: UseLoginOptions) => {
 
     setTimeout(() => {
       resolveRedirect(user);
-    }, 350);
+    }, 60);
   };
 
   const clearError = useCallback(() => {

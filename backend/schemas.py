@@ -351,7 +351,14 @@ class UserEnrollRequest(BaseModel):
     team: Optional[str] = "General"
     team_role: Optional[str] = "Member"
     is_volunteer: Optional[bool] = False
-    password: Optional[str] = "geohub"
+    password: Optional[str] = None
+
+class UserBatchEnrollRequest(BaseModel):
+    users: List[UserEnrollRequest]
+
+class UserBatchEnrollResponse(BaseModel):
+    created: List[UserResponse]
+    skipped_roll_nos: List[str] = []
 
 # Faculty Management Schemas
 class FacultyCreateRequest(BaseModel):

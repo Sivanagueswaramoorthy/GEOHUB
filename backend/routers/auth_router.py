@@ -1,13 +1,28 @@
 import uuid
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from datetime import datetime
 from config import settings
-from database import get_db
+from database import get_db, SessionLocal
 import models, schemas, auth
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+def _record_login_telemetry(user_id: str) -> None:
+    db = SessionLocal()
+    try:
+        user = db.query(models.User).filter(models.User.id == user_id).first()
+        if user:
+            now = datetime.utcnow()
+            user.last_login_at = now
+            user.last_seen_at = now
+            db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
 
 @router.post("/register", response_model=schemas.TokenResponse)
 def register(user_in: schemas.UserRegister, db: Session = Depends(get_db)):
@@ -60,7 +75,7 @@ def register(user_in: schemas.UserRegister, db: Session = Depends(get_db)):
     )
 
 @router.post("/login", response_model=schemas.TokenResponse)
-def login(login_data: schemas.UserLogin, db: Session = Depends(get_db)):
+def login(login_data: schemas.UserLogin, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     ident = (login_data.identifier or login_data.roll_no or login_data.email or "").strip()
     if not ident:
         raise HTTPException(status_code=400, detail="Please provide a valid Roll Number or Email.")
@@ -109,13 +124,8 @@ def login(login_data: schemas.UserLogin, db: Session = Depends(get_db)):
     if user.status == "disabled":
         raise HTTPException(status_code=403, detail="Your account has been disabled by an administrator.")
 
-    # Update login and platform telemetry
-    try:
-        user.last_login_at = datetime.utcnow()
-        user.last_seen_at = datetime.utcnow()
-        db.commit()
-    except Exception:
-        db.rollback()
+    # Defer login telemetry commit so /auth/login returns in 1 database round-trip
+    background_tasks.add_task(_record_login_telemetry, user.id)
 
     token = auth.create_access_token(data={"sub": user.id, "role": user.role, "tv": getattr(user, "token_version", 0) or 0})
     return schemas.TokenResponse(
@@ -305,8 +315,12 @@ def enroll_user(
     db: Session = Depends(get_db),
     actor: Optional[models.User] = Depends(auth.get_optional_user)
 ):
-    """Enroll a new scholar into the chapter directory with immediate TiDB Cloud persistence and live multi-device broadcast."""
-    # Check if roll number or email already exists
+    """Enroll a new scholar or faculty member into the chapter directory with immediate TiDB persistence."""
+    if actor:
+        actor_role = auth.normalize_role(actor.role)
+        if actor_role not in ["super_admin", "faculty", "coordinator"] and not auth.has_permission(actor, "canManageMembers"):
+            raise HTTPException(status_code=403, detail="Permission denied: Only SuperAdmin, Faculty, or Coordinator can enroll members.")
+
     clean_roll = req.roll_no.strip().upper()
     clean_email = req.email.strip().lower() if req.email and req.email.strip() else f"{clean_roll.lower()}@geohub.edu"
 
@@ -316,21 +330,25 @@ def enroll_user(
     if existing:
         raise HTTPException(status_code=400, detail=f"Scholar with roll number '{clean_roll}' or email '{clean_email}' already exists.")
 
-    default_pwd = req.password or "geohub"
+    target_role = auth.normalize_role(req.role or "student")
+    if target_role == "super_admin" and (not actor or auth.normalize_role(actor.role) != "super_admin"):
+        target_role = "student"
+
+    default_pwd = (req.password or ("GeoHub2026!" if target_role == "faculty" else "geohub")).strip()
     new_user = models.User(
         id=f"u_{uuid.uuid4().hex[:12]}",
         roll_no=clean_roll,
         name=req.name.strip(),
         email=clean_email,
         hashed_password=auth.get_password_hash(default_pwd),
-        role=req.role or "student",
-        post=req.post or "Student Member",
+        role=target_role,
+        post=req.post or ("Faculty Advisor" if target_role == "faculty" else "Student Member"),
         department=req.department or "Geoinformatics Engineering",
-        year_of_study=req.year_of_study or "1st Year",
+        year_of_study=req.year_of_study or ("Faculty Staff" if target_role == "faculty" else "1st Year"),
         phone=req.phone,
-        team=req.team or "General",
-        team_role=req.team_role or "Member",
-        is_volunteer=req.is_volunteer or False,
+        team=req.team or ("Management" if target_role == "faculty" else "General"),
+        team_role=req.team_role or ("Faculty Advisor" if target_role == "faculty" else "Member"),
+        is_volunteer=bool(req.is_volunteer) if target_role != "faculty" else False,
         status="active"
     )
     db.add(new_user)
@@ -341,28 +359,127 @@ def enroll_user(
     auth.log_audit(
         db=db,
         actor=acting_actor,
-        action="member_enrolled",
+        action="FACULTY_PROVISIONED" if target_role == "faculty" else "member_enrolled",
         target_type="user",
         target_id=new_user.id,
         target_name=new_user.name,
-        details=f"Enrolled new scholar {new_user.name} ({clean_roll}) with role {new_user.role}"
+        details=f"Enrolled {new_user.name} ({clean_roll}) with role {new_user.role}"
     )
 
     try:
         from routers.sync_router import broadcast_sync_event
-        broadcast_sync_event("MEMBER_ENROLLED", {
-            "id": new_user.id,
-            "roll_no": new_user.roll_no,
-            "name": new_user.name,
-            "email": new_user.email,
-            "role": new_user.role,
-            "department": new_user.department,
-            "year_of_study": new_user.year_of_study,
-            "team": new_user.team,
-            "status": new_user.status,
-        })
+        broadcast_sync_event(
+            "FACULTY_PROVISIONED" if target_role == "faculty" else "MEMBER_ENROLLED",
+            {
+                "id": new_user.id,
+                "roll_no": new_user.roll_no,
+                "name": new_user.name,
+                "email": new_user.email,
+                "role": new_user.role,
+                "department": new_user.department,
+                "year_of_study": new_user.year_of_study,
+                "team": new_user.team,
+                "post": new_user.post,
+                "status": new_user.status,
+            },
+        )
     except Exception:
         pass
 
     return schemas.UserResponse.from_orm(new_user)
+
+
+@router.post("/users/batch", response_model=schemas.UserBatchEnrollResponse)
+def enroll_users_batch(
+    payload: schemas.UserBatchEnrollRequest,
+    db: Session = Depends(get_db),
+    actor: Optional[models.User] = Depends(auth.get_optional_user)
+):
+    """Bulk-enroll multiple students/members in a single atomic transaction (hashes shared passwords once)."""
+    if actor:
+        actor_role = auth.normalize_role(actor.role)
+        if actor_role not in ["super_admin", "faculty", "coordinator"] and not auth.has_permission(actor, "canManageMembers"):
+            raise HTTPException(status_code=403, detail="Permission denied: Only SuperAdmin, Faculty, or Coordinator can bulk enroll members.")
+
+    if not payload.users:
+        return schemas.UserBatchEnrollResponse(created=[], skipped_roll_nos=[])
+
+    hash_cache = {}
+    created_models: List[models.User] = []
+    skipped_rolls: List[str] = []
+
+    req_rolls = [u.roll_no.strip().upper() for u in payload.users if u.roll_no and u.roll_no.strip()]
+    existing_rows = db.query(models.User.roll_no, models.User.email).filter(
+        models.User.roll_no.in_(req_rolls)
+    ).all() if req_rolls else []
+    existing_rolls = {r[0].upper() for r in existing_rows if r[0]}
+    existing_emails = {r[1].lower() for r in existing_rows if r[1]}
+
+    for item in payload.users:
+        clean_roll = (item.roll_no or "").strip().upper()
+        if not clean_roll:
+            continue
+        clean_email = (item.email or "").strip().lower() or f"{clean_roll.lower()}@geohub.edu"
+        if clean_roll in existing_rolls or clean_email in existing_emails:
+            skipped_rolls.append(clean_roll)
+            continue
+
+        existing_rolls.add(clean_roll)
+        existing_emails.add(clean_email)
+
+        target_role = auth.normalize_role(item.role or "student")
+        if target_role == "super_admin":
+            target_role = "student"
+        pwd = (item.password or ("GeoHub2026!" if target_role == "faculty" else "geohub")).strip()
+        if pwd not in hash_cache:
+            hash_cache[pwd] = auth.get_password_hash(pwd)
+
+        user_obj = models.User(
+            id=f"u_{uuid.uuid4().hex[:12]}",
+            roll_no=clean_roll,
+            name=item.name.strip(),
+            email=clean_email,
+            hashed_password=hash_cache[pwd],
+            role=target_role,
+            post=item.post or "Student Member",
+            department=item.department or "Geoinformatics Engineering",
+            year_of_study=item.year_of_study or "1st Year",
+            phone=item.phone,
+            team=item.team or "General",
+            team_role=item.team_role or "Member",
+            is_volunteer=bool(item.is_volunteer),
+            status="active",
+        )
+        db.add(user_obj)
+        created_models.append(user_obj)
+
+    if created_models:
+        db.commit()
+        for m in created_models:
+            db.refresh(m)
+
+        acting_actor = actor or db.query(models.User).filter(models.User.roll_no == "SA01").first() or created_models[0]
+        auth.log_audit(
+            db=db,
+            actor=acting_actor,
+            action="member_bulk_enrolled",
+            target_type="user",
+            target_id="batch",
+            target_name=f"{len(created_models)} Scholars",
+            details=f"Batch enrolled {len(created_models)} members into TiDB database",
+        )
+
+        try:
+            from routers.sync_router import broadcast_sync_event
+            broadcast_sync_event("MEMBER_ENROLLED", {
+                "name": f"{len(created_models)} Scholars",
+                "count": len(created_models),
+            })
+        except Exception:
+            pass
+
+    return schemas.UserBatchEnrollResponse(
+        created=[schemas.UserResponse.from_orm(m) for m in created_models],
+        skipped_roll_nos=skipped_rolls,
+    )
 

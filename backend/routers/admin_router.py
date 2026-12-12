@@ -730,8 +730,10 @@ def delete_admin_user(
     db: Session = Depends(get_db),
     current_user: Optional[models.User] = Depends(auth.get_optional_user)
 ):
-    """Allows SuperAdmin to delete any user account (except SA01)."""
-    user = db.query(models.User).filter(models.User.id == user_id).first()
+    """Allows SuperAdmin or Faculty to delete any non-SuperAdmin user account."""
+    user = db.query(models.User).filter(
+        (models.User.id == user_id) | (models.User.roll_no == user_id.upper())
+    ).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found.")
 
