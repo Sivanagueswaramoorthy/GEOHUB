@@ -9,7 +9,7 @@ export const DEFAULT_CLOUD_API = 'https://roping-udder-unsaid.ngrok-free.dev/api
 export function resolveApiBaseUrl(): string {
   if (typeof window !== 'undefined') {
     const customUrl = localStorage.getItem('geohub_api_base_url');
-    if (customUrl && customUrl.trim() && !customUrl.includes('onrender.com')) {
+    if (customUrl && customUrl.trim()) {
       return customUrl.trim().replace(/\/+$/, '');
     }
   }
@@ -32,7 +32,7 @@ export function resolveApiBaseUrl(): string {
   }
 
   const envUrl = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) || '';
-  if (envUrl && envUrl.trim() && !envUrl.includes('onrender.com')) {
+  if (envUrl && envUrl.trim()) {
     return envUrl.trim().replace(/\/+$/, '');
   }
 
@@ -103,7 +103,28 @@ class ApiClient {
         },
       });
       clearTimeout(healthTimeout);
-      const data = await res.json().catch(() => ({}));
+      const contentType = res.headers?.get?.('content-type') || '';
+      const rawText = typeof res.text === 'function' ? await res.text().catch(() => '') : '';
+      const isHtmlInterstitial =
+        contentType.includes('text/html') ||
+        rawText.trimStart().startsWith('<') ||
+        rawText.includes('ERR_NGROK');
+      if (isHtmlInterstitial) {
+        return {
+          ok: false,
+          message: 'Cloud tunnel (ngrok) is offline. Start backend server or switch server URL.',
+        };
+      }
+      let data: any = {};
+      try {
+        data = rawText
+          ? JSON.parse(rawText)
+          : typeof res.json === 'function'
+          ? await res.json().catch(() => ({}))
+          : {};
+      } catch {
+        data = {};
+      }
       const latencyMs = Math.round(performance.now() - startTime);
       return {
         ok: res.ok,
@@ -237,14 +258,40 @@ class ApiClient {
         }
         let errorDetail = 'API request failed';
         try {
-          const errorJson = await response.json();
-          errorDetail = errorJson.detail || errorJson.message || errorDetail;
+          const contentType = response.headers?.get?.('content-type') || '';
+          const rawErrText = typeof response.text === 'function' ? await response.text().catch(() => '') : '';
+          if (
+            contentType.includes('text/html') ||
+            rawErrText.trimStart().startsWith('<') ||
+            rawErrText.includes('ERR_NGROK')
+          ) {
+            errorDetail = 'Unable to reach server: Cloud tunnel (ngrok) is offline.';
+          } else {
+            const errorJson = rawErrText
+              ? JSON.parse(rawErrText)
+              : typeof response.json === 'function'
+              ? await response.json().catch(() => ({}))
+              : {};
+            errorDetail = errorJson.detail || errorJson.message || errorDetail;
+          }
         } catch {
           errorDetail = response.statusText || errorDetail;
         }
         throw new Error(errorDetail);
       }
 
+      const okContentType = response.headers?.get?.('content-type') || '';
+      if (typeof response.text === 'function') {
+        const rawOkText = await response.text();
+        if (
+          okContentType.includes('text/html') ||
+          rawOkText.trimStart().startsWith('<') ||
+          rawOkText.includes('ERR_NGROK')
+        ) {
+          throw new Error('Unable to reach server: Cloud tunnel (ngrok) is offline.');
+        }
+        return (rawOkText ? JSON.parse(rawOkText) : {}) as T;
+      }
       return await response.json();
     } catch (err: any) {
       clearTimeout(timeoutId);

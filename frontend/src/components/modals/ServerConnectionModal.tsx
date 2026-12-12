@@ -63,9 +63,13 @@ export const ServerConnectionModal: React.FC<Props> = ({ isOpen, onClose }) => {
           'ngrok-skip-browser-warning': 'true',
         },
       });
+      const contentType = res.headers.get('content-type') || '';
+      const rawText = await res.text().catch(() => '');
       const latencyMs = Math.round(performance.now() - startTime);
 
-      if (res.ok) {
+      if (contentType.includes('text/html') || rawText.trimStart().startsWith('<') || rawText.includes('ERR_NGROK')) {
+        setTestResult({ ok: false, message: 'Tunnel Offline — Start Cloud Server on host PC' });
+      } else if (res.ok) {
         setTestResult({ ok: true, latencyMs, message: 'Server Reachable' });
       } else {
         setTestResult({ ok: false, message: `HTTP ${res.status}` });
@@ -261,8 +265,11 @@ export const ServerConnectionModal: React.FC<Props> = ({ isOpen, onClose }) => {
         {/* Custom Server Input */}
         <div>
           <label className="block text-xs font-bold text-[#163832] mb-1">
-            Server API Endpoint URL
+            Server API Endpoint URL (Ngrok, LAN, or 24/7 Cloud Host)
           </label>
+          <p className="text-xs text-[#235347] mb-2">
+            Run <code className="font-mono font-bold">start-cloud-server.bat</code> on the host PC for Ngrok, or paste any live Render / Railway / Cloudflare API URL below.
+          </p>
           <div className="flex items-center gap-2">
             <input
               type="text"

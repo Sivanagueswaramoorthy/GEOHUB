@@ -1,12 +1,12 @@
 {
-  "version": "1.6.83",
-  "version_code": 102,
+  "version": "1.6.84",
+  "version_code": 103,
   "apk_filename": "geohub-app.apk",
-  "release_notes": "Fixed Add, Update, and Delete student/faculty/squad flows with real-time multi-role sync, live TiDB Cloud persistence, and faster OTA fallback",
+  "release_notes": "Pending offline sync banner & one-tap Sync Now to Cloud, ngrok offline HTML tunnel detection, and Render/custom 24/7 cloud URL support",
   "download_url": "https://raw.githubusercontent.com/Sivanagueswaramoorthy/GEOHUB/master/geohub-app.apk",
   "min_supported_version": "1.0.0",
   "released_at": "2026-12-12",
-  "file_size_bytes": 11009602,
+  "file_size_bytes": 11010766,
   "file_size_mb": "10.50 MB",
-  "sha256": "67A5D379D842780486300542D84783ABC7EBA9D9C6FCFA0860B8BF12F054975D"
+  "sha256": "A07CD3D0255B131A4782822FB0C9D5B8FEB78F9494889A489C49688690ED413F"
 }

@@ -257,8 +257,20 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
   const [editYear, setEditYear] = useState('2nd Year');
   const [editError, setEditError] = useState<string | null>(null);
 
-  const { users, setUsers, enrollScholar, enrollScholarsBatch, removeMember, updateScholarProfile, showToast, setCurrentUser } = useApp();
+  const {
+    users,
+    setUsers,
+    enrollScholar,
+    enrollScholarsBatch,
+    removeMember,
+    updateScholarProfile,
+    pendingSyncCount = 0,
+    flushPendingUserSync,
+    showToast,
+    setCurrentUser,
+  } = useApp();
   const [isSavingMember, setIsSavingMember] = useState(false);
+  const [isFlushingSync, setIsFlushingSync] = useState(false);
   const [enrollError, setEnrollError] = useState<string | null>(null);
   const [members, setMembers] = useState<ScholarRecord[]>(() => {
     return (users || [])
@@ -609,12 +621,12 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
       setNewPost('Member');
       setNewSquad('No Squad');
 
-      const syncNote = enrolled.queuedOffline ? ' (Queued offline for DB sync)' : '';
+      const syncNote = enrolled.queuedOffline ? ' (Saved ONLY on this device — server unreachable)' : '';
       setNotice(`Enrolled ${enrolled.name} (${cleanRoll}) as ${assignedPost}. Login: ${cleanRoll} | Password: ${defaultPwd}${syncNote}`);
       if (showToast) {
         showToast(
           enrolled.queuedOffline
-            ? `✓ ${enrolled.name} saved offline and queued for DB sync.`
+            ? `Saved ${enrolled.name} offline ONLY (server/ngrok unreachable). Start server & tap Sync Now so other phones can log in.`
             : `✓ ${enrolled.name} enrolled in database as ${assignedPost}! Login: ${cleanRoll} | Password: ${defaultPwd}`
         );
       }
@@ -1139,6 +1151,41 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
           )}
         </div>
       </div>
+
+      {pendingSyncCount > 0 && (
+        <div
+          data-testid="pending-sync-banner"
+          className="p-3.5 rounded-2xl bg-[#FFFBEB] border border-[#F59E0B]/50 text-[#78350F] text-xs font-semibold flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+        >
+          <span>
+            {pendingSyncCount} scholar(s) saved only on this phone while server/ngrok was offline. Other phones cannot log in until synced to TiDB Cloud.
+          </span>
+          {flushPendingUserSync && (
+            <button
+              type="button"
+              disabled={isFlushingSync}
+              onClick={async () => {
+                setIsFlushingSync(true);
+                try {
+                  const synced = await flushPendingUserSync();
+                  if (synced > 0) {
+                    setNotice(`Synced ${synced} pending scholar(s) to TiDB Cloud.`);
+                  }
+                } catch (err: any) {
+                  const msg = err?.message || 'Cloud server still unreachable. Check ngrok / backend server.';
+                  setNotice(msg);
+                  if (showToast) showToast(msg);
+                } finally {
+                  setIsFlushingSync(false);
+                }
+              }}
+              className="px-3.5 py-2 rounded-xl bg-[#163832] text-white text-xs font-bold hover:bg-[#0B2B26] transition cursor-pointer shrink-0 disabled:opacity-50"
+            >
+              {isFlushingSync ? 'Syncing...' : 'Sync Now to Cloud'}
+            </button>
+          )}
+        </div>
+      )}
 
       {notice && (
         <div className="p-3 rounded-2xl bg-[#DAF1DE] border border-[#8EB69B] text-[#051F20] text-xs font-semibold flex items-center gap-2">

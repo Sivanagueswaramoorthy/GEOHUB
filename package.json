@@ -5,6 +5,7 @@
   "description": "Green Eco Organization - GeoHub Platform",
   "scripts": {
     "dev": "npm --prefix frontend run dev",
+    "server": "start-cloud-server.bat",
     "start": "npm --prefix frontend run dev",
     "build": "npm --prefix frontend run build",
     "test": "npm --prefix frontend test",

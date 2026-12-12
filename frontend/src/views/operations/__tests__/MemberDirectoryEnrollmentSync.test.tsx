@@ -279,4 +279,46 @@ describe('MemberDirectoryScreen DB-Backed Enrollment & Error Handling', () => {
       expect(mockRemoveMember).toHaveBeenCalledWith('24GEO001');
     });
   });
+
+  it('displays pending-sync warning banner when offline enrollments exist and triggers flushPendingUserSync on click', async () => {
+    const mockFlush = vi.fn().mockResolvedValueOnce(2);
+    const currentMock = vi.mocked(useApp).mock.results[0]?.value;
+    vi.mocked(useApp).mockReturnValue({
+      ...(currentMock || {
+        users: [],
+        setUsers: vi.fn(),
+        enrollScholar: mockEnrollScholar,
+        enrollScholarsBatch: mockEnrollScholarsBatch,
+        removeMember: mockRemoveMember,
+        updateScholarProfile: mockUpdateScholarProfile,
+        showToast: mockShowToast,
+        setCurrentUser: vi.fn(),
+      }),
+      pendingSyncCount: 2,
+      flushPendingUserSync: mockFlush,
+    } as any);
+
+    render(
+      <MemberDirectoryScreen
+        readOnly={false}
+        currentUser={{
+          uid: 'u_fac1',
+          rollNo: 'FAC01',
+          name: 'Dr. Faculty',
+          email: 'fac01@geohub.edu',
+          role: 'faculty',
+          post: 'Faculty Advisor',
+        } as any}
+        onLogAudit={mockOnLogAudit}
+      />
+    );
+
+    const banner = screen.getByTestId('pending-sync-banner');
+    expect(banner.textContent).toContain('2 scholar(s) saved only on this phone');
+    fireEvent.click(screen.getByRole('button', { name: /sync now to cloud/i }));
+
+    await waitFor(() => {
+      expect(mockFlush).toHaveBeenCalledTimes(1);
+    });
+  });
 });

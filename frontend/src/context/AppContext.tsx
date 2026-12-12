@@ -101,6 +101,8 @@ interface AppContextType {
   toggleAllModules: (enabled: boolean) => Promise<void>;
   refreshCloudData: () => Promise<void>;
   syncWithBackend: () => Promise<void>;
+  pendingSyncCount: number;
+  flushPendingUserSync: () => Promise<number>;
   toast: { message: string; type?: 'success' | 'error' | 'info' } | null;
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
   hideToast: () => void;
@@ -670,6 +672,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [isServerModalOpen, setIsServerModalOpen] = useState<boolean>(false);
   const [serverUrl, setServerUrlState] = useState<string>(() => apiClient.getBaseUrl());
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(() => {
+    try {
+      if (typeof window === 'undefined') return 0;
+      const raw = localStorage.getItem('geohub_pending_user_sync');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.length : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const pendingSyncCountRef = useRef(pendingSyncCount);
+  pendingSyncCountRef.current = pendingSyncCount;
+
+  const flushPendingOutbox = useCallback(async (notifyOnSuccess = true): Promise<number> => {
+    if (typeof window === 'undefined') return 0;
+    let pendingList: any[] = [];
+    try {
+      const rawPending = localStorage.getItem('geohub_pending_user_sync');
+      if (rawPending) {
+        const parsed = JSON.parse(rawPending);
+        if (Array.isArray(parsed)) pendingList = parsed;
+      }
+    } catch {}
+    if (pendingList.length === 0) {
+      setPendingSyncCount(0);
+      return 0;
+    }
+    const flushRes = await apiClient.enrollUsersBatch(pendingList);
+    if (flushRes) {
+      localStorage.removeItem('geohub_pending_user_sync');
+      setPendingSyncCount(0);
+      if (notifyOnSuccess) {
+        showToast(`✓ Synced ${pendingList.length} offline member(s) to TiDB Cloud`, 'success');
+      }
+      window.dispatchEvent(new CustomEvent('geohub_refresh_data'));
+      return pendingList.length;
+    }
+    return 0;
+  }, []);
 
   // Live Backend Data Synchronization with TiDB Cloud FastAPI
   const syncWithBackend = useCallback(async () => {
@@ -684,20 +725,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSyncStatus((prev) => (prev === 'connected' ? 'syncing' : prev));
     try {
       // Flush any offline pending student/faculty enrollments FIRST so they reach TiDB immediately
-      if (typeof window !== 'undefined') {
-        try {
-          const rawPending = localStorage.getItem('geohub_pending_user_sync');
-          if (rawPending) {
-            const pendingList = JSON.parse(rawPending);
-            if (Array.isArray(pendingList) && pendingList.length > 0) {
-              const flushRes = await apiClient.enrollUsersBatch(pendingList).catch(() => null);
-              if (flushRes) {
-                localStorage.removeItem('geohub_pending_user_sync');
-              }
-            }
-          }
-        } catch {}
-      }
+      await flushPendingOutbox(true).catch(() => 0);
 
       // 1. Core Public Sync in parallel (single round-trip)
       const [eventsRes, teamsRes, modulesRes, usersRes] = await Promise.allSettled([
@@ -1144,6 +1172,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (type === 'SYNC_CONNECTED') {
               setSyncStatus('connected');
               setLastSyncedAt(new Date());
+              if (pendingSyncCountRef.current > 0) {
+                syncWithBackend();
+              }
               return;
             }
 
@@ -2172,6 +2203,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const filtered = arr.filter((item: any) => item?.roll_no?.toUpperCase() !== payload.roll_no?.toUpperCase());
       filtered.push(payload);
       localStorage.setItem('geohub_pending_user_sync', JSON.stringify(filtered));
+      setPendingSyncCount(filtered.length);
     } catch {}
   };
 
@@ -3282,6 +3314,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleAllModules,
         refreshCloudData,
         syncWithBackend,
+        pendingSyncCount,
+        flushPendingUserSync: () => flushPendingOutbox(true),
         setCurrentUser,
         switchRole,
         setActiveTab,
