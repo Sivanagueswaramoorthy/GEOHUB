@@ -354,7 +354,7 @@ class ApiClient {
   }
 
   public async enrollUsersBatch(users: any[]) {
-    return await this.request<{ created: any[]; skipped_roll_nos: string[] }>(
+    return await this.request<{ created: any[]; skipped_roll_nos: string[]; temporary_passwords?: Record<string, string> }>(
       '/auth/users/batch',
       {
         method: 'POST',
@@ -584,19 +584,26 @@ class ApiClient {
   // ==========================================
   // QR Smart Attendance
   // ==========================================
-  public async generateQrToken(eventId: string) {
-    return await this.request<{ token: string; expires_at: string }>('/qr/generate', {
+  public async generateQrToken(eventId: string, phase: 'entry' | 'exit' = 'entry') {
+    return await this.request<{ token: string; expires_at: string; phase: string }>('/qr/generate', {
       method: 'POST',
-      body: JSON.stringify({ event_id: eventId }),
+      body: JSON.stringify({ event_id: eventId, phase }),
     });
   }
 
-  public async verifyQrToken(eventId: string, token: string, lat?: number, lng?: number) {
+  public async verifyQrToken(
+    eventId: string,
+    token: string,
+    lat?: number,
+    lng?: number,
+    phase: 'entry' | 'exit' = 'entry'
+  ) {
     return await this.request<any>('/qr/verify', {
       method: 'POST',
       body: JSON.stringify({
         event_id: eventId,
         token,
+        phase,
         scanner_latitude: lat,
         scanner_longitude: lng,
       }),
@@ -667,6 +674,18 @@ class ApiClient {
         requested_amount: amount,
         reason,
       }),
+    });
+  }
+
+  public async checkBudgetRequest(requestId: string) {
+    return await this.request<any>(`/finance/budget-requests/${encodeURIComponent(requestId)}/check`, {
+      method: 'POST',
+    });
+  }
+
+  public async rejectBudgetRequest(requestId: string) {
+    return await this.request<any>(`/finance/budget-requests/${encodeURIComponent(requestId)}/reject`, {
+      method: 'POST',
     });
   }
 
@@ -1130,9 +1149,10 @@ class ApiClient {
   }
 
   public async resetAdminUserPassword(userId: string, password?: string) {
-    return await this.request<{ status: string; message: string }>(`/admin/users/${encodeURIComponent(userId)}/reset-password`, {
+    const payload = password && password.trim() ? { password: password.trim() } : {};
+    return await this.request<{ status: string; message: string; temporary_password?: string }>(`/admin/users/${encodeURIComponent(userId)}/reset-password`, {
       method: 'POST',
-      body: JSON.stringify({ password: password || 'geohub' }),
+      body: JSON.stringify(payload),
     });
   }
 
@@ -1249,6 +1269,44 @@ class ApiClient {
       method: 'PUT',
       body: JSON.stringify(payload),
     });
+  }
+
+  public async submitPostForApproval(id: string) {
+    return await this.request<any>(`/posts/${encodeURIComponent(id)}/submit`, {
+      method: 'POST',
+    });
+  }
+
+  public async approvePost(id: string) {
+    return await this.request<any>(`/posts/${encodeURIComponent(id)}/approve`, {
+      method: 'POST',
+    });
+  }
+
+  public async rejectPost(id: string, reason: string) {
+    return await this.request<any>(`/posts/${encodeURIComponent(id)}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  public async approvePendingUser(userId: string) {
+    return await this.request<any>(`/auth/users/${encodeURIComponent(userId)}/approve`, {
+      method: 'POST',
+    });
+  }
+
+  public async rejectPendingUser(userId: string) {
+    return await this.request<any>(`/auth/users/${encodeURIComponent(userId)}/reject`, {
+      method: 'POST',
+    });
+  }
+
+  public async returnEventToDraft(eventId: string, reason: string) {
+    return await this.request<any>(
+      `/events/${encodeURIComponent(eventId)}/status?status_in=draft&reason=${encodeURIComponent(reason)}`,
+      { method: 'PATCH' }
+    );
   }
 
   public async deletePost(id: string) {

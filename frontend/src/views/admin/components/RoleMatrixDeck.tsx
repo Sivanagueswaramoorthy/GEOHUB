@@ -101,7 +101,7 @@ export const RoleMatrixDeck: React.FC<RoleMatrixDeckProps> = ({
   const [scholarName, setScholarName] = useState(activeRoleMeta.default_name);
   const [rollNo, setRollNo] = useState(activeRoleMeta.default_roll);
   const [email, setEmail] = useState(activeRoleMeta.default_email);
-  const [password, setPassword] = useState('GeoHub2026!');
+  const [password, setPassword] = useState('');
   const [accountStatus, setAccountStatus] = useState(activeRoleMeta.status || 'active');
 
   const handleRoleSelect = (roleKey: string) => {

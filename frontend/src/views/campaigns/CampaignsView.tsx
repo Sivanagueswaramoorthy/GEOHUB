@@ -14,6 +14,7 @@ import {
   Megaphone,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { getRolePermissions, normalizeRole } from '../../core/permissions';
 import { SocialPlatform, SocialPostStatus, SocialPost } from '../../types';
 import {
   PillButton,
@@ -32,9 +33,21 @@ export const CampaignsView: React.FC = () => {
     posts,
     addPost,
     markPostPublished,
+    submitPostForApproval,
+    approvePost,
+    rejectPost,
     dailyNews,
     addDailyNews,
   } = useApp();
+
+  const normRole = normalizeRole(currentUser?.role);
+  const rolePerms = getRolePermissions(currentUser?.role);
+  const isSuperAdmin = normRole === 'super_admin';
+  const canApprovePosters = !isSuperAdmin && rolePerms.canApprovePosters;
+  const canSubmitPosters = normRole === 'promotion' || rolePerms.canManageCampaigns;
+
+  const [rejectPostTarget, setRejectPostTarget] = useState<SocialPost | null>(null);
+  const [rejectPostReason, setRejectPostReason] = useState('');
 
   const [activeSubTab, setActiveSubTab] = useState<'posts' | 'calendar' | 'ai' | 'news'>('posts');
   const [selectedPlatform, setSelectedPlatform] = useState<string>('All');
@@ -112,13 +125,13 @@ export const CampaignsView: React.FC = () => {
       eventTitle: targetEvent?.title || 'Chapter Initiative',
       scheduledDate: new Date(Date.now() + 86400000).toISOString().split('T')[0],
       scheduledTime: '11:00',
-      status: 'Scheduled',
+      status: 'draft',
       mediaUrl: 'https://images.unsplash.com/photo-1524178232363-1fb2b075b655?auto=format&fit=crop&w=800&q=80',
       createdBy: currentUser.name,
     });
     setIsComposerOpen(false);
     setPostCaption('');
-    showToast('Post scheduled successfully');
+    showToast('Poster draft created. Submit for Management approval.');
   };
 
   const handleCreateNews = (e: React.FormEvent) => {
@@ -366,18 +379,58 @@ export const CampaignsView: React.FC = () => {
                       </span>
                     </div>
 
-                    <StatusChip status={post.status === 'Published' ? 'done' : 'live'} label={post.status} />
+                    <StatusChip
+                      status={
+                        String(post.status).toLowerCase() === 'published' || String(post.status).toLowerCase() === 'approved'
+                          ? 'done'
+                          : String(post.status).toLowerCase() === 'rejected'
+                          ? 'cancelled'
+                          : String(post.status).toLowerCase() === 'pending_approval'
+                          ? 'pending'
+                          : 'draft'
+                      }
+                      label={
+                        String(post.status).toLowerCase() === 'pending_approval'
+                          ? 'Pending Approval'
+                          : String(post.status).toLowerCase() === 'approved'
+                          ? 'Approved'
+                          : String(post.status).toLowerCase() === 'rejected'
+                          ? 'Rejected'
+                          : String(post.status).toLowerCase() === 'published'
+                          ? 'Published'
+                          : String(post.status)
+                      }
+                    />
                   </div>
 
                   <p style={{ fontSize: '13px', color: '#051F20', margin: 0, lineHeight: 1.5 }}>
                     {post.caption}
                   </p>
 
+                  {String(post.status).toLowerCase() === 'rejected' && post.reviewReason && (
+                    <div
+                      data-testid={`post-review-reason-${post.id}`}
+                      style={{
+                        fontSize: '12px',
+                        color: '#991B1B',
+                        backgroundColor: '#FEF2F2',
+                        border: '1px solid #FECACA',
+                        borderRadius: '12px',
+                        padding: '8px 12px',
+                        fontWeight: 600,
+                      }}
+                    >
+                      Rejection Reason: {post.reviewReason}
+                    </div>
+                  )}
+
                   <div
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
+                      gap: '8px',
+                      flexWrap: 'wrap',
                       paddingTop: '8px',
                       borderTop: '1px solid #DAF1DE',
                     }}
@@ -387,23 +440,106 @@ export const CampaignsView: React.FC = () => {
                       {post.scheduledDate} at {post.scheduledTime}
                     </span>
 
-                    {post.status !== 'Published' && (
-                      <PillButton
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => {
-                          markPostPublished(post.id);
-                          showToast('Post marked as live');
-                        }}
-                      >
-                        Publish
-                      </PillButton>
-                    )}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      {(String(post.status).toLowerCase() === 'draft' || String(post.status).toLowerCase() === 'rejected' || String(post.status).toLowerCase() === 'scheduled') && canSubmitPosters && (
+                        <PillButton
+                          variant="secondary"
+                          size="sm"
+                          data-testid={`btn-submit-post-${post.id}`}
+                          onClick={() => void submitPostForApproval(post.id)}
+                        >
+                          Submit for Approval
+                        </PillButton>
+                      )}
+
+                      {String(post.status).toLowerCase() === 'pending_approval' && canApprovePosters && (
+                        <>
+                          <PillButton
+                            variant="primary"
+                            size="sm"
+                            data-testid={`btn-approve-post-${post.id}`}
+                            onClick={() => void approvePost(post.id)}
+                          >
+                            Approve
+                          </PillButton>
+                          <PillButton
+                            variant="destructive"
+                            size="sm"
+                            data-testid={`btn-reject-post-${post.id}`}
+                            onClick={() => {
+                              setRejectPostTarget(post);
+                              setRejectPostReason('');
+                            }}
+                          >
+                            Reject
+                          </PillButton>
+                        </>
+                      )}
+
+                      {String(post.status).toLowerCase() === 'approved' && (canSubmitPosters || canApprovePosters) && (
+                        <PillButton
+                          variant="primary"
+                          size="sm"
+                          data-testid={`btn-publish-post-${post.id}`}
+                          onClick={() => markPostPublished(post.id)}
+                        >
+                          Publish
+                        </PillButton>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))
             )}
           </div>
+
+          <BottomSheet
+            isOpen={rejectPostTarget !== null}
+            onClose={() => setRejectPostTarget(null)}
+            title="Reject Poster"
+            subtitle="Provide mandatory feedback for Promotion Team"
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '8px 0' }}>
+              <textarea
+                data-testid="post-reject-reason-input"
+                value={rejectPostReason}
+                onChange={(e) => setRejectPostReason(e.target.value)}
+                placeholder="Explain what needs revision on this poster..."
+                rows={4}
+                style={{
+                  width: '100%',
+                  borderRadius: '14px',
+                  border: '1px solid #DAF1DE',
+                  backgroundColor: '#F6FBF7',
+                  padding: '10px 12px',
+                  fontSize: '12px',
+                  color: '#051F20',
+                }}
+              />
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <PillButton variant="ghost" onClick={() => setRejectPostTarget(null)}>
+                  Cancel
+                </PillButton>
+                <PillButton
+                  variant="destructive"
+                  fullWidth
+                  disabled={!rejectPostReason.trim()}
+                  data-testid="btn-confirm-reject-post"
+                  onClick={() => {
+                    if (!rejectPostTarget || !rejectPostReason.trim()) return;
+                    void rejectPost(rejectPostTarget.id, rejectPostReason.trim()).then((ok) => {
+                      if (ok) {
+                        setRejectPostTarget(null);
+                        setRejectPostReason('');
+                      }
+                    });
+                  }}
+                >
+                  Confirm Rejection
+                </PillButton>
+              </div>
+            </div>
+          </BottomSheet>
         </div>
       )}
 

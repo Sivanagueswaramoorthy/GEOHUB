@@ -16,10 +16,11 @@ import {
 } from 'lucide-react';
 import { AnimatedNumber, ConfirmDialog, PillButton, EmptyState } from '../../../components/shared';
 import { useApp } from '../../../context/AppContext';
+import { getRolePermissions, normalizeRole } from '../../../core/permissions';
 
 export interface ApprovalQueueItem {
   id: string;
-  type: 'event' | 'budget' | 'join_request' | 'attendance';
+  type: 'event' | 'budget' | 'join_request' | 'attendance' | 'poster';
   title: string;
   requesterName: string;
   requesterRole: string;
@@ -43,27 +44,55 @@ export const ApprovalsScreen: React.FC<ApprovalsScreenProps> = ({
   onLogAudit,
   currentUser,
 }) => {
-  const { approvals } = useApp();
-  const [activeTab, setActiveTab] = useState<'all' | 'event' | 'budget' | 'join_request' | 'attendance'>('all');
+  const { approvals, posts, approveItem, rejectItem, approvePost, rejectPost, checkBudgetRequest } = useApp();
+  const [activeTab, setActiveTab] = useState<'all' | 'event' | 'budget' | 'poster' | 'join_request' | 'attendance'>('all');
   const [selectedItem, setSelectedItem] = useState<ApprovalQueueItem | null>(null);
   const [actionType, setActionType] = useState<'Approve' | 'Reject' | null>(null);
   const [feedbackNote, setFeedbackNote] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  const [items, setItems] = useState<ApprovalQueueItem[]>(() => {
-    return (approvals || []).map((a: any) => ({
-      id: a.id,
-      type: (a.type || 'event') as any,
-      title: a.title,
-      requesterName: a.submittedBy || 'Chapter Member',
-      requesterRole: a.requestedTeam || 'Member',
-      submittedAt: a.submittedAt || new Date().toISOString(),
-      amount: a.amount,
-      event: a.event,
-      details: a.details || a.description || 'Institutional request pending approval.',
-      status: a.status || 'pending',
+  const normRole = normalizeRole(currentUser?.role);
+  const perms = getRolePermissions(currentUser?.role);
+  const isSuperAdmin = normRole === 'super_admin';
+  const canCheckBudget = !isSuperAdmin && perms.canCheckBudget;
+  const canApproveBudget = !isSuperAdmin && perms.canApproveBudget;
+  const canApprovePosters = !isSuperAdmin && perms.canApprovePosters;
+
+  const baseItems: ApprovalQueueItem[] = (approvals || []).map((a: any) => ({
+    id: a.id,
+    type: (a.type || 'event') as ApprovalQueueItem['type'],
+    title: a.title,
+    requesterName: a.applicantName || a.submittedBy || 'Chapter Member',
+    requesterRole: a.requestedTeam || 'Member',
+    submittedAt: a.createdAt || a.submittedAt || new Date().toISOString(),
+    amount: a.requestedBudget ?? a.amount,
+    event: a.event,
+    details: a.details || a.description || 'Institutional request pending approval.',
+    status: (a.status || 'pending') as ApprovalQueueItem['status'],
+  }));
+
+  const posterItems: ApprovalQueueItem[] = (posts || [])
+    .filter((p) => {
+      const s = String(p.status).toLowerCase();
+      return s === 'pending_approval' || s === 'approved' || s === 'rejected';
+    })
+    .map((p) => ({
+      id: p.id,
+      type: 'poster' as const,
+      title: p.eventTitle ? `Poster: ${p.eventTitle}` : `Poster (${p.platform})`,
+      requesterName: p.authorName || p.createdBy || 'Promotion Team',
+      requesterRole: 'Promotion',
+      submittedAt: p.createdAt || new Date().toISOString(),
+      details: p.caption,
+      status:
+        String(p.status).toLowerCase() === 'approved'
+          ? 'approved'
+          : String(p.status).toLowerCase() === 'rejected'
+          ? 'rejected'
+          : 'pending',
     }));
-  });
+
+  const items: ApprovalQueueItem[] = [...posterItems, ...baseItems];
 
   const filteredItems = items.filter((item) => {
     if (activeTab !== 'all' && item.type !== activeTab) return false;
@@ -72,17 +101,25 @@ export const ApprovalsScreen: React.FC<ApprovalsScreenProps> = ({
 
   const pendingCount = items.filter((i) => i.status === 'pending').length;
 
-  const handleDecision = (reason?: string) => {
+  const handleDecision = async (reason?: string) => {
     if (!selectedItem || !actionType) return;
+    const finalReason = (reason || feedbackNote || '').trim();
 
-    const newStatus = actionType === 'Approve' ? 'approved' : 'rejected';
-    setItems((prev) =>
-      prev.map((i) => (i.id === selectedItem.id ? { ...i, status: newStatus } : i))
-    );
+    if (selectedItem.type === 'poster') {
+      if (actionType === 'Approve') {
+        await approvePost(selectedItem.id);
+      } else {
+        await rejectPost(selectedItem.id, finalReason);
+      }
+    } else if (actionType === 'Approve') {
+      approveItem(selectedItem.id);
+    } else {
+      rejectItem(selectedItem.id, finalReason || 'Declined by reviewer');
+    }
 
     onLogAudit(
       selectedItem.event || 'Approval Queue',
-      `${actionType} request "${selectedItem.title}" (${reason || feedbackNote || 'No notes'})`
+      `${actionType} request "${selectedItem.title}" (${finalReason || 'No notes'})`
     );
 
     setToastMsg(`${actionType}d request: "${selectedItem.title}"`);
@@ -184,6 +221,7 @@ export const ApprovalsScreen: React.FC<ApprovalsScreenProps> = ({
                 { key: 'all', label: `All (${items.length})` },
                 { key: 'event', label: `Events (${items.filter((i) => i.type === 'event').length})` },
                 { key: 'budget', label: `Budget (${items.filter((i) => i.type === 'budget').length})` },
+                { key: 'poster', label: `Posters (${items.filter((i) => i.type === 'poster').length})` },
                 { key: 'join_request', label: `Squads (${items.filter((i) => i.type === 'join_request').length})` },
                 { key: 'attendance', label: `Attendance (${items.filter((i) => i.type === 'attendance').length})` },
               ] as const
@@ -255,9 +293,77 @@ export const ApprovalsScreen: React.FC<ApprovalsScreenProps> = ({
                     </div>
                   </div>
 
-                  {/* Actions */}
-                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                    {canApprove && item.status === 'pending' && (
+                  {/* Actions with strict separation of duties */}
+                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-center flex-wrap">
+                    {item.status === 'pending' && item.type === 'poster' && canApprovePosters && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedItem(item);
+                            setActionType('Approve');
+                          }}
+                          className="h-9 px-4 rounded-xl bg-[#163832] text-white text-xs font-bold hover:bg-[#0B2B26] active:scale-95 transition-all shadow-xs cursor-pointer touch-target-44"
+                          data-testid={`btn-approve-${item.id}`}
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedItem(item);
+                            setActionType('Reject');
+                          }}
+                          className="h-9 px-4 rounded-xl bg-white border border-[#D9534F] text-[#D9534F] text-xs font-bold hover:bg-[#D9534F]/10 active:scale-95 transition-all cursor-pointer touch-target-44"
+                          data-testid={`btn-reject-${item.id}`}
+                        >
+                          Reject
+                        </button>
+                      </>
+                    )}
+
+                    {item.status === 'pending' && item.type === 'budget' && (
+                      <>
+                        {canCheckBudget && (
+                          <button
+                            type="button"
+                            onClick={() => void checkBudgetRequest(item.id)}
+                            className="h-9 px-4 rounded-xl bg-sky-700 text-white text-xs font-bold hover:bg-sky-800 active:scale-95 transition-all shadow-xs cursor-pointer touch-target-44"
+                            data-testid={`btn-check-${item.id}`}
+                          >
+                            Check
+                          </button>
+                        )}
+                        {canApproveBudget && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedItem(item);
+                              setActionType('Approve');
+                            }}
+                            className="h-9 px-4 rounded-xl bg-[#163832] text-white text-xs font-bold hover:bg-[#0B2B26] active:scale-95 transition-all shadow-xs cursor-pointer touch-target-44"
+                            data-testid={`btn-approve-${item.id}`}
+                          >
+                            Approve
+                          </button>
+                        )}
+                        {(canCheckBudget || canApproveBudget) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedItem(item);
+                              setActionType('Reject');
+                            }}
+                            className="h-9 px-4 rounded-xl bg-white border border-[#D9534F] text-[#D9534F] text-xs font-bold hover:bg-[#D9534F]/10 active:scale-95 transition-all cursor-pointer touch-target-44"
+                            data-testid={`btn-reject-${item.id}`}
+                          >
+                            Reject
+                          </button>
+                        )}
+                      </>
+                    )}
+
+                    {item.status === 'pending' && item.type !== 'poster' && item.type !== 'budget' && canApprove && (
                       <>
                         <button
                           type="button"
@@ -305,10 +411,15 @@ export const ApprovalsScreen: React.FC<ApprovalsScreenProps> = ({
           setActionType(null);
           setFeedbackNote('');
         }}
-        onConfirm={handleDecision}
-        title={`${actionType} Sanction Request`}
+        onConfirm={(reason) => void handleDecision(reason)}
+        title={`${actionType} ${selectedItem?.type === 'poster' ? 'Poster' : 'Sanction Request'}`}
         message={`Are you sure you want to ${actionType?.toLowerCase()} "${selectedItem?.title}"?`}
-        reasonPlaceholder="Optional administrative note or reason..."
+        requireReason={actionType === 'Reject' && selectedItem?.type === 'poster'}
+        reasonPlaceholder={
+          actionType === 'Reject' && selectedItem?.type === 'poster'
+            ? 'Required reason for rejecting this poster...'
+            : 'Optional administrative note or reason...'
+        }
       />
     </div>
   );

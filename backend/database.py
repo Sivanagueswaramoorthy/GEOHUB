@@ -34,7 +34,13 @@ def create_db_engine():
             print(f"[Database Notice] TiDB Cloud / MySQL connection attempted ({e}).")
             print("[Database Notice] Activating resilient local database engine (geohub.db).")
 
-    # Fallback to local SQLite engine (guaranteed absolute path)
+    # Honor explicit SQLite DATABASE_URL (e.g. isolated test DBs), else default to backend/geohub.db
+    if settings.DATABASE_URL.startswith("sqlite"):
+        return create_engine(
+            settings.DATABASE_URL,
+            connect_args={"check_same_thread": False}
+        )
+
     sqlite_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "geohub.db")
     return create_engine(
         f"sqlite:///{sqlite_path}",

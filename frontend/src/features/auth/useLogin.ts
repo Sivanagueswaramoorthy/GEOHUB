@@ -162,6 +162,7 @@ export const useLogin = (options?: UseLoginOptions) => {
               team: u.team || 'General',
               teamRole: u.team_role || 'Member',
               isVolunteer: Boolean(u.is_volunteer),
+              mustChangePassword: Boolean(u.must_change_password),
               status: (u.status === 'pending' ? 'pending' : u.status === 'disabled' ? 'disabled' : 'active') as UserStatus,
               squadMemberships: u.squad_memberships ? JSON.parse(u.squad_memberships) : [],
             },

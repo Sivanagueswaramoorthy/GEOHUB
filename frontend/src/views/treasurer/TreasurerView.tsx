@@ -285,7 +285,7 @@ export const TreasurerView: React.FC = () => {
         }}
       >
         <ShieldCheck size={18} color="#163832" />
-        <span>Budget approval and sanction authority belongs strictly to Faculty Advisors.</span>
+        <span>Budget requests are checked by the Treasurer and approved strictly by the Coordinator.</span>
       </div>
 
       {/* Sub-tabs: Overview, Expenses, Stock, History */}

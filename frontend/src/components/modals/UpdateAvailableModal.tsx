@@ -117,7 +117,11 @@ export const UpdateAvailableModal: React.FC<UpdateAvailableModalProps> = ({
     setIsDownloading(true);
     setDownloadProgress(1);
     setStatusMessage('Connecting to update server...');
-    triggerApkInstallation(updateInfo.download_url);
+    if (updateInfo.sha256) {
+      triggerApkInstallation(updateInfo.download_url, updateInfo.sha256);
+    } else {
+      triggerApkInstallation(updateInfo.download_url);
+    }
   };
 
   const installedVersion = getInstalledVersion();

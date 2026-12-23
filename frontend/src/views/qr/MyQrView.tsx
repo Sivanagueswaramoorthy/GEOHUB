@@ -14,6 +14,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { apiClient } from '../../api/client';
 import {
   StatusChip,
   ProgressRing,
@@ -45,6 +46,8 @@ export const MyQrView: React.FC = () => {
   const [secondsLeft, setSecondsLeft] = useState<number>(20);
   const [tokenSeed, setTokenSeed] = useState(() => Date.now().toString(36));
   const [otp, setOtp] = useState<string>(() => Math.floor(100000 + Math.random() * 900000).toString());
+  const [serverQrToken, setServerQrToken] = useState<string | null>(null);
+  const [qrPhase, setQrPhase] = useState<'entry' | 'exit'>('entry');
   const [attendanceTab, setAttendanceTab] = useState<'marked' | 'not_marked'>('marked');
   const [rosterSearch, setRosterSearch] = useState<string>('');
 
@@ -97,36 +100,55 @@ export const MyQrView: React.FC = () => {
     return () => clearInterval(timer);
   }, [isPopupOpen]);
 
+  const issueAttendancePass = async (eventId: string, phase: 'entry' | 'exit') => {
+    const nextOtp = generateNewOtp();
+    setTokenSeed(Date.now().toString(36));
+    setOtp(nextOtp);
+    setSecondsLeft(20);
+    publishEventOtp(eventId, nextOtp, Date.now() + 20_000, phase);
+
+    const token = apiClient.getToken();
+    if (token && !token.startsWith('geohub_jwt_mock_')) {
+      try {
+        const res = await apiClient.generateQrToken(eventId, phase);
+        if (res?.token) {
+          setServerQrToken(res.token);
+          setSecondsLeft(25);
+          return;
+        }
+      } catch {
+        // Keep OTP fallback pass active when unregistered or offline
+        setServerQrToken(null);
+      }
+    }
+  };
+
   useEffect(() => {
     if (!isPopupOpen || secondsLeft > 0) return;
-    const nextOtp = generateNewOtp();
-    setTokenSeed(Date.now().toString(36));
-    setOtp(nextOtp);
-    setSecondsLeft(20);
-    publishEventOtp(chosenEvent.id, nextOtp, Date.now() + 20_000, 'entry');
-  }, [isPopupOpen, secondsLeft, chosenEvent.id, publishEventOtp]);
+    void issueAttendancePass(chosenEvent.id, qrPhase);
+  }, [isPopupOpen, secondsLeft, chosenEvent.id, qrPhase]);
 
   const handleOpenQrPopup = () => {
-    const nextOtp = generateNewOtp();
-    setTokenSeed(Date.now().toString(36));
-    setOtp(nextOtp);
-    setSecondsLeft(20);
     setIsPopupOpen(true);
-    publishEventOtp(chosenEvent.id, nextOtp, Date.now() + 20_000, 'entry');
-    showToast('OTP Active (20s)', 'success');
+    void issueAttendancePass(chosenEvent.id, qrPhase);
+    showToast('Attendance pass active', 'success');
   };
 
   const handleCloseQrPopup = () => {
     setIsPopupOpen(false);
   };
 
+  const handlePhaseChange = (nextPhase: 'entry' | 'exit') => {
+    setQrPhase(nextPhase);
+    if (isPopupOpen) {
+      void issueAttendancePass(chosenEvent.id, nextPhase);
+    }
+    showToast(`Switched pass to ${nextPhase === 'exit' ? 'Exit' : 'Entry'}`, 'info');
+  };
+
   const handleRefresh = () => {
-    const nextOtp = generateNewOtp();
-    setTokenSeed(Date.now().toString(36));
-    setOtp(nextOtp);
-    setSecondsLeft(20);
-    publishEventOtp(chosenEvent.id, nextOtp, Date.now() + 20_000, 'entry');
-    showToast('OTP Refreshed (20s)', 'success');
+    void issueAttendancePass(chosenEvent.id, qrPhase);
+    showToast(serverQrToken ? 'QR Pass Refreshed (25s)' : 'OTP Refreshed (20s)', 'success');
   };
 
   const handleEventChange = (newId: string) => {
@@ -136,6 +158,9 @@ export const MyQrView: React.FC = () => {
     }
     setRosterSearch('');
     const target = events.find((e) => e.id === newId);
+    if (target?.eventType !== 'external') {
+      setQrPhase('entry');
+    }
     showToast(target?.title ? `Event: ${target.title}` : 'Event Selected', 'info');
   };
 
@@ -202,8 +227,10 @@ export const MyQrView: React.FC = () => {
     );
   }, [currentTabList, rosterSearch]);
 
-  const dynamicQrPayload = `GEO-PASS:${chosenEvent.id}:${currentUser.uid}:${tokenSeed}:${currentUser.rollNo || '21GEO001'}:${otp}`;
-  const progressPercent = Math.round((secondsLeft / 20) * 100);
+  const dynamicQrPayload = serverQrToken
+    ? `GEO-QR:${chosenEvent.id}:${qrPhase}:${serverQrToken}`
+    : `GEO-PASS:${chosenEvent.id}:${currentUser.uid}:${tokenSeed}:${currentUser.rollNo || '21GEO001'}:${otp}`;
+  const progressPercent = Math.round((secondsLeft / (serverQrToken ? 25 : 20)) * 100);
 
   return (
     <div
@@ -393,6 +420,39 @@ export const MyQrView: React.FC = () => {
             </div>
           )}
         </div>
+
+        {/* External Event Entry / Exit Pass Toggle */}
+        {chosenEvent.eventType === 'external' && (
+          <div
+            data-testid="qr-phase-toggle"
+            className="w-full grid grid-cols-2 p-1 rounded-2xl bg-[#EEF4F0] border border-[#E0EAE2] gap-1"
+          >
+            <button
+              type="button"
+              data-testid="btn-qr-phase-entry"
+              onClick={() => handlePhaseChange('entry')}
+              className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                qrPhase === 'entry'
+                  ? 'bg-[#163832] text-white shadow-xs'
+                  : 'text-[#235347] hover:text-[#051F20]'
+              }`}
+            >
+              Entry Pass
+            </button>
+            <button
+              type="button"
+              data-testid="btn-qr-phase-exit"
+              onClick={() => handlePhaseChange('exit')}
+              className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                qrPhase === 'exit'
+                  ? 'bg-[#163832] text-white shadow-xs'
+                  : 'text-[#235347] hover:text-[#051F20]'
+              }`}
+            >
+              Exit Pass
+            </button>
+          </div>
+        )}
 
         {/* Generate QR Button directly below Choosing Event */}
         <button
@@ -602,9 +662,35 @@ export const MyQrView: React.FC = () => {
           <div className="w-full flex items-center justify-center">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#DAF1DE] border border-[#8EB69B] text-[#163832] text-xs font-bold shadow-xs">
               <span className="w-2 h-2 rounded-full bg-[#163832] animate-pulse shrink-0" />
-              <span>OTP Active • Refreshes in {secondsLeft}s</span>
+              <span>
+                {chosenEvent.eventType === 'external' ? `${qrPhase === 'exit' ? 'Exit' : 'Entry'} • ` : ''}
+                {serverQrToken ? 'QR Active' : 'OTP Active'} • Refreshes in {secondsLeft}s
+              </span>
             </div>
           </div>
+
+          {chosenEvent.eventType === 'external' && (
+            <div className="w-full grid grid-cols-2 p-1 rounded-2xl bg-[#EEF4F0] border border-[#E0EAE2] gap-1">
+              <button
+                type="button"
+                onClick={() => handlePhaseChange('entry')}
+                className={`py-1.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  qrPhase === 'entry' ? 'bg-[#163832] text-white' : 'text-[#235347]'
+                }`}
+              >
+                Entry
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePhaseChange('exit')}
+                className={`py-1.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  qrPhase === 'exit' ? 'bg-[#163832] text-white' : 'text-[#235347]'
+                }`}
+              >
+                Exit
+              </button>
+            </div>
+          )}
 
           {/* QR Code Frame */}
           <div className="p-4 rounded-2xl bg-[#F6FBF7] border border-[#DAF1DE] shadow-[0_4px_16px_rgba(5,31,32,0.04)]">
@@ -650,7 +736,7 @@ export const MyQrView: React.FC = () => {
               />
               <div className="flex flex-col text-left">
                 <span className="text-xs font-bold text-[#051F20]">
-                  20-Second Validity
+                  {serverQrToken ? '25-Second Validity' : '20-Second Validity'}
                 </span>
                 <span className="text-xs font-medium text-[#235347]">
                   {secondsLeft > 0 ? `Refreshes in ${secondsLeft}s` : 'Token expired • Refreshing'}

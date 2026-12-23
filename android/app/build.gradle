@@ -11,14 +11,30 @@ android {
         applicationId 'com.club.geohub'
         minSdk 24
         targetSdk 34
-        versionCode 103
-        versionName '1.6.84'
+        versionCode 104
+        versionName '1.6.85'
+    }
+
+    signingConfigs {
+        release {
+            def keystorePath = System.getenv('GEOHUB_KEYSTORE_PATH')
+            if (keystorePath) {
+                storeFile file(keystorePath)
+                storePassword System.getenv('GEOHUB_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('GEOHUB_KEY_ALIAS')
+                keyPassword System.getenv('GEOHUB_KEY_PASSWORD')
+            }
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            if (System.getenv('GEOHUB_KEYSTORE_PATH')) {
+                signingConfig signingConfigs.release
+            } else {
+                signingConfig signingConfigs.debug
+            }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {

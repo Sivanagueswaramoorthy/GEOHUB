@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { AnimatedNumber, ConfirmDialog, PillButton, SearchField, EmptyState, PopupModal } from '../../../components/shared';
 import { useApp } from '../../../context/AppContext';
+import { getRolePermissions, normalizeRole } from '../../../core/permissions';
 
 export interface BudgetRequest {
   id: string;
@@ -24,9 +25,11 @@ export interface BudgetRequest {
   category: string;
   requesterId: string;
   requesterName: string;
-  status: 'Pending' | 'Approved' | 'Rejected' | 'Flagged';
+  status: 'Pending' | 'Checked' | 'Approved' | 'Rejected' | 'Flagged';
   date: string;
   note?: string;
+  checkedBy?: string;
+  checkedAt?: string;
 }
 
 export interface TreasuryScreenProps {
@@ -46,9 +49,16 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
   onLogAudit,
   currentUser,
 }) => {
-  const { events, requestBudgetChange, showToast } = useApp();
+  const {
+    events,
+    requestBudgetChange,
+    checkBudgetRequest,
+    approveBudgetRequest,
+    rejectBudgetRequest,
+    showToast,
+  } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'All' | 'Pending' | 'Approved' | 'Flagged' | 'Rejected'>('All');
+  const [statusFilter, setStatusFilter] = useState<'All' | 'Pending' | 'Checked' | 'Approved' | 'Flagged' | 'Rejected'>('All');
   const [selectedReq, setSelectedReq] = useState<BudgetRequest | null>(null);
   const [actionType, setActionType] = useState<'Approve' | 'Reject' | 'Flag' | null>(null);
   const [decisionNote, setDecisionNote] = useState('');
@@ -61,8 +71,12 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
   const [newEvent, setNewEvent] = useState('General Operations');
   const [newReason, setNewReason] = useState('');
 
-  const isPresident = canApprove;
-  const isFaculty = currentUser?.role === 'faculty' || currentUser?.role === 'super_admin';
+  const normRole = normalizeRole(currentUser?.role);
+  const rolePerms = getRolePermissions(currentUser?.role);
+  const isSuperAdmin = normRole === 'super_admin';
+  const canCheck = !isSuperAdmin && rolePerms.canCheckBudget;
+  const canApproveBudget = !isSuperAdmin && rolePerms.canApproveBudget;
+  const isFaculty = normRole === 'faculty' || isSuperAdmin;
 
   // Metrics
   const totalCorpus = (events || []).reduce((sum, ev) => sum + (ev.budget || 0), 0);
@@ -77,26 +91,15 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
     if (!newTitle.trim() || !newAmount) return;
 
     const parsedAmount = parseFloat(newAmount) || 0;
-    const newReq: BudgetRequest = {
-      id: `breq-${Date.now()}`,
-      title: newTitle.trim(),
-      event: newEvent || 'General Operations',
-      amount: parsedAmount,
-      category: newCategory,
-      requesterId: currentUser?.uid || 'u_admin_02',
-      requesterName: `${currentUser?.name || 'Treasurer'} (${currentUser?.post || 'Lead'})`,
-      status: 'Pending',
-      date: new Date().toISOString().split('T')[0],
-      note: newReason.trim(),
-    };
+    const reasonText = newReason.trim() || newTitle.trim();
+    const targetEvent = newEvent || 'General Operations';
 
-    setBudgetRequests((prev) => [newReq, ...prev]);
     onLogAudit(
-      newReq.event,
-      `Created budget request "${newReq.title}" for ₹${parsedAmount.toLocaleString()} (${newReq.category})`
+      targetEvent,
+      `Created budget request "${newTitle.trim()}" for ₹${parsedAmount.toLocaleString()} (${newCategory})`
     );
 
-    requestBudgetChange(newReq.category, parsedAmount, newReq.note || newReq.title);
+    requestBudgetChange(newCategory, parsedAmount, reasonText);
 
     if (showToast) {
       showToast(`✓ Submitted budget request for ₹${parsedAmount.toLocaleString('en-IN')}!`);
@@ -108,22 +111,28 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
     setNewReason('');
   };
 
-  const handleConfirmDecision = (reason?: string) => {
+  const handleConfirmDecision = async (reason?: string) => {
     if (!selectedReq || !actionType) return;
 
-    const newStatus = actionType === 'Approve' ? 'Approved' : actionType === 'Reject' ? 'Rejected' : 'Flagged';
     const note = reason || decisionNote;
+    let ok = true;
+    if (actionType === 'Approve') {
+      ok = await approveBudgetRequest(selectedReq.id);
+    } else if (actionType === 'Reject') {
+      ok = await rejectBudgetRequest(selectedReq.id);
+    } else if (actionType === 'Flag') {
+      setBudgetRequests((prev) =>
+        prev.map((r) => (r.id === selectedReq.id ? { ...r, status: 'Flagged', note } : r))
+      );
+      showToast?.(`Flagged "${selectedReq.title}" for review.`, 'info');
+    }
 
-    setBudgetRequests((prev) =>
-      prev.map((r) =>
-        r.id === selectedReq.id ? { ...r, status: newStatus, note } : r
-      )
-    );
-
-    onLogAudit(
-      selectedReq.event,
-      `${actionType} budget request "${selectedReq.title}" of ₹${selectedReq.amount.toLocaleString()} (${note || 'No note'})`
-    );
+    if (ok) {
+      onLogAudit(
+        selectedReq.event,
+        `${actionType} budget request "${selectedReq.title}" of ₹${selectedReq.amount.toLocaleString()} (${note || 'No note'})`
+      );
+    }
 
     setSelectedReq(null);
     setActionType(null);
@@ -230,7 +239,7 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
           className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none no-scrollbar"
           style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
         >
-          {(['All', 'Pending', 'Approved', 'Flagged', 'Rejected'] as const).map((tab) => (
+          {(['All', 'Pending', 'Checked', 'Approved', 'Flagged', 'Rejected'] as const).map((tab) => (
             <button
               key={tab}
               type="button"
@@ -269,6 +278,8 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
                       className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold ${
                         req.status === 'Approved'
                           ? 'bg-[#DAF1DE] text-[#051F20] border border-[#8EB69B]'
+                          : req.status === 'Checked'
+                          ? 'bg-sky-100 text-sky-900 border border-sky-300'
                           : req.status === 'Rejected'
                           ? 'bg-[#D9534F]/10 text-[#D9534F] border border-[#D9534F]/30'
                           : req.status === 'Flagged'
@@ -303,36 +314,60 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
                   )}
                 </div>
 
-                {/* Action Buttons */}
-                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                  {isPresident && req.status === 'Pending' && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedReq(req);
-                          setActionType('Approve');
-                        }}
-                        className="h-9 px-3.5 rounded-xl bg-[#163832] text-white text-xs font-bold hover:bg-[#0B2B26] active:scale-95 transition-all shadow-xs cursor-pointer touch-target-44"
-                        data-testid={`btn-approve-budget-${req.id}`}
-                      >
-                        Approve
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedReq(req);
-                          setActionType('Reject');
-                        }}
-                        className="h-9 px-3.5 rounded-xl bg-white border border-[#D9534F] text-[#D9534F] text-xs font-bold hover:bg-[#D9534F]/10 active:scale-95 transition-all cursor-pointer touch-target-44"
-                        data-testid={`btn-reject-budget-${req.id}`}
-                      >
-                        Reject
-                      </button>
-                    </>
+                {/* Action Buttons: Treasurer Check -> Coordinator Approve (faculty & super_admin never approve) */}
+                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center flex-wrap">
+                  {canCheck && req.status === 'Pending' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void checkBudgetRequest(req.id).then((ok) => {
+                          if (ok) {
+                            onLogAudit(req.event, `Checked budget request "${req.title}"`);
+                          }
+                        });
+                      }}
+                      className="h-9 px-3.5 rounded-xl bg-sky-700 text-white text-xs font-bold hover:bg-sky-800 active:scale-95 transition-all shadow-xs cursor-pointer touch-target-44"
+                      data-testid={`btn-check-budget-${req.id}`}
+                    >
+                      Check
+                    </button>
                   )}
 
-                  {isFaculty && req.status === 'Pending' && (
+                  {canApproveBudget && req.status === 'Pending' && !canCheck && (
+                    <span className="text-[11px] font-semibold text-[#235347] px-2">
+                      Awaiting Treasurer check
+                    </span>
+                  )}
+
+                  {canApproveBudget && req.status === 'Checked' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedReq(req);
+                        setActionType('Approve');
+                      }}
+                      className="h-9 px-3.5 rounded-xl bg-[#163832] text-white text-xs font-bold hover:bg-[#0B2B26] active:scale-95 transition-all shadow-xs cursor-pointer touch-target-44"
+                      data-testid={`btn-approve-budget-${req.id}`}
+                    >
+                      Approve
+                    </button>
+                  )}
+
+                  {(canCheck || canApproveBudget) && (req.status === 'Pending' || req.status === 'Checked') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedReq(req);
+                        setActionType('Reject');
+                      }}
+                      className="h-9 px-3.5 rounded-xl bg-white border border-[#D9534F] text-[#D9534F] text-xs font-bold hover:bg-[#D9534F]/10 active:scale-95 transition-all cursor-pointer touch-target-44"
+                      data-testid={`btn-reject-budget-${req.id}`}
+                    >
+                      Reject
+                    </button>
+                  )}
+
+                  {isFaculty && (req.status === 'Pending' || req.status === 'Checked') && (
                     <button
                       type="button"
                       onClick={() => {

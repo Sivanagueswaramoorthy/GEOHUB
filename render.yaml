@@ -13,16 +13,18 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: TIDB_HOST
-        value: gateway01.ap-southeast-1.prod.aws.tidbcloud.com
+        sync: false
       - key: TIDB_PORT
         value: "3306"
       - key: TIDB_USERNAME
-        value: 2oGb7FpyxpLhZWE.root
+        sync: false
       - key: TIDB_PASSWORD
-        value: pEVtiQBWbs9PAGBB
+        sync: false
       - key: TIDB_DATABASE
         value: geohub
       - key: DATABASE_URL
-        value: mysql+pymysql://2oGb7FpyxpLhZWE.root:pEVtiQBWbs9PAGBB@gateway01.ap-southeast-1.prod.aws.tidbcloud.com:3306/geohub
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
       - key: SSL_CA
         value: /etc/ssl/certs/ca-certificates.crt

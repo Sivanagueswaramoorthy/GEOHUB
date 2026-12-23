@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { SuperAdminDesktopStudio } from '../desktop/SuperAdminDesktopStudio';
@@ -187,7 +187,13 @@ describe('SuperAdminDesktopStudio & Desktop Views Suite', () => {
     expect(screen.getByText('superadmin@geohub.edu')).toBeDefined();
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('renders Desktop Dashboard view with hero card, donut metric, schedule card, and KPIs', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-15T10:00:00Z'));
     const mockState = createMockState();
     render(
       <AppProvider>

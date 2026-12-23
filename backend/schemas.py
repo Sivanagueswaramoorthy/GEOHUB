@@ -40,6 +40,7 @@ class UserResponse(BaseModel):
     squad_memberships: Optional[str] = "[]"
     is_volunteer: bool
     status: str
+    must_change_password: bool = False
     created_at: Optional[datetime] = None
 
     class Config:
@@ -113,6 +114,7 @@ class EventCreate(BaseModel):
     budget: Optional[float] = 0.0
     poster_url: Optional[str] = None
     status: Optional[str] = "approved"
+    event_scope: Optional[str] = "internal"
     academic_year: Optional[str] = "2025-26"
     geofence_enabled: Optional[bool] = False
     latitude: Optional[float] = None
@@ -128,6 +130,7 @@ class EventUpdate(BaseModel):
     budget: Optional[float] = None
     poster_url: Optional[str] = None
     status: Optional[str] = None
+    event_scope: Optional[str] = None
     academic_year: Optional[str] = None
 
 class EventCancelRequest(BaseModel):
@@ -146,6 +149,8 @@ class EventResponse(BaseModel):
     budget: float
     poster_url: Optional[str]
     status: str
+    event_scope: str = "internal"
+    return_reason: Optional[str] = None
     cancellation_reason: Optional[str] = None
     academic_year: str
     volunteer_user_ids: List[str]
@@ -225,14 +230,17 @@ class TaskProofSubmit(BaseModel):
 # QR Attendance Schemas
 class QrGenerateRequest(BaseModel):
     event_id: str
+    phase: Optional[str] = "entry"
 
 class QrGenerateResponse(BaseModel):
     token: str
     expires_at: datetime
+    phase: str = "entry"
 
 class QrVerifyRequest(BaseModel):
     event_id: str
     token: str
+    phase: Optional[str] = "entry"
     scanner_latitude: Optional[float] = None
     scanner_longitude: Optional[float] = None
 
@@ -242,6 +250,7 @@ class QrVerifyResponse(BaseModel):
     attendee_name: str
     attendee_id: str
     check_in_time: datetime
+    phase: str = "entry"
 
 # Document Schemas
 class DocumentResponse(BaseModel):
@@ -277,6 +286,7 @@ class AuditLogResponse(BaseModel):
 
 # Budget Schemas
 class BudgetSubmitRequest(BaseModel):
+    event_id: Optional[str] = None
     team_name: str
     requested_amount: float
     current_allocation: Optional[float] = 0.0
@@ -284,11 +294,14 @@ class BudgetSubmitRequest(BaseModel):
 
 class BudgetResponse(BaseModel):
     id: str
+    event_id: Optional[str] = None
     team_name: str
     requested_amount: float
     current_allocation: float
     reason: str
     requested_by: str
+    checked_by: Optional[str] = None
+    checked_at: Optional[datetime] = None
     reviewed_by: Optional[str]
     status: str
     created_at: datetime
@@ -353,7 +366,7 @@ class UserEnrollRequest(BaseModel):
     phone: Optional[str] = None
     team: Optional[str] = "General"
     team_role: Optional[str] = "Member"
-    is_volunteer: Optional[bool] = False
+    is_volunteer: Optional[bool] = True
     password: Optional[str] = None
 
 class UserBatchEnrollRequest(BaseModel):
@@ -362,6 +375,7 @@ class UserBatchEnrollRequest(BaseModel):
 class UserBatchEnrollResponse(BaseModel):
     created: List[UserResponse]
     skipped_roll_nos: List[str] = []
+    temporary_passwords: Optional[Dict[str, str]] = None
 
 # Faculty Management Schemas
 class FacultyCreateRequest(BaseModel):
@@ -371,7 +385,7 @@ class FacultyCreateRequest(BaseModel):
     department: Optional[str] = "Geoinformatics Engineering"
     post: Optional[str] = "Faculty Advisor"
     phone: Optional[str] = None
-    password: Optional[str] = "GeoHub2026!"
+    password: Optional[str] = None
 
 class FacultyResponse(BaseModel):
     id: str
@@ -630,6 +644,8 @@ class SocialPostResponse(BaseModel):
     content: str
     platform: str
     status: str
+    reviewed_by: Optional[str] = None
+    review_reason: Optional[str] = None
     author_id: str
     author_name: str
     scheduled_for: Optional[str] = None
@@ -640,6 +656,9 @@ class SocialPostResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+class PostReviewRequest(BaseModel):
+    reason: Optional[str] = None
 
 # Campaign Schemas
 class CampaignPlanCreate(BaseModel):

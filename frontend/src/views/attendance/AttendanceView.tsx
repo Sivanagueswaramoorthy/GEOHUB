@@ -296,7 +296,7 @@ export const AttendanceView: React.FC = () => {
                   {isExternal ? 'Phase 1: Entry OTP' : 'Live Gate Pass OTP'}
                 </span>
                 <span className="text-2xl font-bold tracking-widest text-[#051F20]">
-                  {selectedEvent.entryOtp || '482910'}
+                  {selectedEvent.entryOtp || '------'}
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -328,7 +328,7 @@ export const AttendanceView: React.FC = () => {
                     Phase 2: Exit OTP
                   </span>
                   <span className="text-2xl font-bold tracking-widest text-[#051F20]">
-                    {selectedEvent.exitOtp || '918273'}
+                    {selectedEvent.exitOtp || '------'}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">

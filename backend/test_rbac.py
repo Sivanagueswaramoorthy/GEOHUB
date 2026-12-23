@@ -56,7 +56,7 @@ class TestBackendRBAC(unittest.TestCase):
         # Faculty
         self.assertTrue(matrix_roles["faculty"]["canApproveEvents"])
         self.assertTrue(matrix_roles["faculty"]["canArchiveEvents"])
-        self.assertTrue(matrix_roles["faculty"]["canApproveBudget"])
+        self.assertFalse(matrix_roles["faculty"]["canApproveBudget"]) # Coordinator/President final approval only
         self.assertTrue(matrix_roles["faculty"]["canAssignPosts"])
         self.assertTrue(matrix_roles["faculty"]["canViewAuditLog"])
         self.assertFalse(matrix_roles["faculty"]["canEditDocStudio"]) # View only

@@ -15,12 +15,14 @@ router = APIRouter(prefix="/notifications", tags=["Notifications"])
 @router.get("", response_model=List[schemas.NotificationResponse])
 def get_user_notifications(
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.get_current_active_user)
 ):
     """Retrieve all notifications relevant to the active user (plus broadcast notifications)."""
-    user_id = current_user.id if current_user else "all"
+    user_id = current_user.id
     notifications = db.query(models.Notification).filter(
-        (models.Notification.user_id == user_id) | (models.Notification.user_id == "all")
+        (models.Notification.user_id == user_id)
+        | (models.Notification.user_id == (current_user.roll_no or user_id))
+        | (models.Notification.user_id == "all")
     ).order_by(models.Notification.created_at.desc()).limit(100).all()
     return notifications
 
@@ -28,11 +30,11 @@ def get_user_notifications(
 def broadcast_campus_notification(
     payload: schemas.NotificationBroadcastRequest,
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_permission("canSendNotifications"))
 ):
     """Dispatches a campus-wide push notification and audit alert across all mobile clients."""
-    actor_id = current_user.id if current_user else "u_super_admin_sa01"
-    actor_name = current_user.name if current_user else "System SuperAdmin"
+    actor_id = current_user.id
+    actor_name = current_user.name
 
     new_notif = models.Notification(
         id=f"notif_{uuid.uuid4().hex[:12]}",
@@ -63,12 +65,16 @@ def broadcast_campus_notification(
 @router.put("/{notif_id}/read", response_model=schemas.NotificationResponse)
 def mark_notification_read(
     notif_id: str,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_active_user)
 ):
     """Mark a notification as read."""
     notif = db.query(models.Notification).filter(models.Notification.id == notif_id).first()
     if not notif:
         raise HTTPException(status_code=404, detail="Notification not found")
+    allowed_owners = {current_user.id, current_user.roll_no or "", "all"}
+    if notif.user_id not in allowed_owners and auth.normalize_role(current_user.role) != "super_admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to modify this notification.")
     notif.is_read = True
     db.commit()
     db.refresh(notif)
@@ -77,12 +83,14 @@ def mark_notification_read(
 @router.put("/read-all")
 def mark_all_notifications_read(
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.get_current_active_user)
 ):
     """Mark all notifications for the active user as read."""
-    user_id = current_user.id if current_user else "all"
+    user_id = current_user.id
     db.query(models.Notification).filter(
-        (models.Notification.user_id == user_id) | (models.Notification.user_id == "all")
+        (models.Notification.user_id == user_id)
+        | (models.Notification.user_id == (current_user.roll_no or user_id))
+        | (models.Notification.user_id == "all")
     ).update({"is_read": True}, synchronize_session=False)
     db.commit()
     return {"message": "All notifications marked as read."}

@@ -1,153 +1,118 @@
-# 🌐 GeoHub - Club Management & Smart QR Attendance Platform
+# GeoHub — Green Eco Organization Club Management Platform
 
-**GeoHub** is a comprehensive, production-grade club orchestration platform built for student organizations, club leads, volunteers, and faculty in-charges.
-
-> **Frontend (v1.3.1 UI Migration)**: React 19 + TypeScript + Vite PWA featuring the Pine & Mint design system, exact 5-tab floating pill bar per role, 12px font floor, 17 clay vector mascots, Lucide-only icons, and shared components.
+**GeoHub** (`v1.6.84`, Android Build `103`) is a multi-tier club orchestration and smart attendance platform for student organizations, squad leads, volunteers, faculty advisors, and platform administrators.
 
 ---
 
-## 🏛️ Frontend Role Navigation Matrix (Exact 5 Tabs per Role)
+## Active Architecture
 
-| Role | Tab 1 | Tab 2 | Tab 3 | Tab 4 | Tab 5 | Cockpit Header |
-|---|---|---|---|---|---|---|
-| **Faculty Advisor** | Home | Events | Operations | Community | Gallery | "Faculty desk" |
-| **Club Coordinator / President** | Home | Events | Operations | Community | Gallery | "Plan something" |
-| **Treasurer** | Home | Events *(read-only)* | Ledger | Community | Gallery | "Finance" *(Reconciled)* |
-| **Promotion Squad Lead** | Home | Events *(read-only)* | Operations | Community | Gallery | "Promotion" |
-| **Documentation Squad Lead** | Home | Events *(read-only)* | Operations | Community | Gallery | Greeting & Quick Links |
-| **Management Squad Lead** | Home | Events | Operations | Community | Gallery | "Management Command" |
-| **Student Member** | Home | Events | Community | Gallery | Operations *(My Duties, Squads)* | "Good morning, {name}" |
+- **Frontend (`frontend/`)**: React 19 + TypeScript 6 + Vite 8 SPA (`lucide-react`, `qrcode.react`, `jsqr`, `xlsx`, `zod`) with the Pine & Mint design system and 6 universal navigation tabs.
+- **Android Wrapper (`android/`)**: Native Kotlin `WebViewAssetLoader` shell (`com.club.geohub`) bundling `frontend/dist/*` with `AndroidBridge` for connectivity probes and in-app APK OTA updates.
+- **Backend (`backend/`)**: Python 3.10 + FastAPI + SQLAlchemy 2 with 17 routers, JWT HS256 auth (`token_version` revocation), 9-role × 32-flag RBAC (`permissions_matrix.json`), and Server-Sent Events (SSE) real-time sync (`/api/sync/stream`).
+- **Database**: TiDB Cloud Serverless (MySQL-compatible, TLS) configured via environment variables, with automatic fallback to local SQLite (`backend/geohub.db`).
+
+> **Legacy / Parallel Artifacts**: `flutter_app/` (default Flutter template with empty stubs) and Firebase files (`functions/`, `firestore.rules`, `storage.rules`) are **not** used by the active React + FastAPI app.
 
 ---
 
-## 🏛️ System Overview & Role Hierarchy
+## Universal 6-Tab Navigation (`frontend/src/core/nav.ts`)
 
-| Role | Designation | Permissions & Access |
-|---|---|---|
-| **`super_admin`** | Club Faculty In-charge | Full platform oversight, final approvals, manage administrators, execute role overrides. |
-| **`admin`** | President / VP | Assign team admins, orchestrate events, manage gallery, monitor all teams & analytics. |
-| **`team_admin`** | Department Lead | Add students to their team, assign team roles, allocate & approve department tasks. |
-| **`member`** | Active Student | Browse events, join a team, track assigned tasks, submit proofs, generate dynamic QR. |
-| **`volunteer`** | Event Volunteer | All member capabilities + high-speed dynamic camera QR scanning at assigned events. |
-
----
-
-## 📂 Architecture & Directory Layout
-
-The application follows a **feature-first, clean architectural design**:
-
-```
-GEO HUB/
-├── android/                   # Native Android configuration (package: com.club.geohub)
-│   ├── app/
-│   │   ├── build.gradle       # MinSdk 21, compileSdk 34, Google services plugin
-│   │   ├── google-services.json
-│   │   └── src/main/AndroidManifest.xml # Camera, FCM & media permissions
-│   ├── build.gradle
-│   └── settings.gradle
-├── lib/
-│   ├── core/
-│   │   ├── constants/         # App constants, roles, collections, cloud functions
-│   │   ├── models/            # UserModel with claims & privilege helper getters
-│   │   ├── providers/         # Riverpod auth, firestore, storage, claims providers
-│   │   ├── router/            # GoRouter with role-based routing & redirects
-│   │   └── theme/             # Material 3 light & dark theme design system
-│   ├── features/
-│   │   ├── auth/              # College domain verification, login, signup, pending approval
-│   │   ├── teams/             # Teams list, team details, join requests & approvals
-│   │   ├── events/            # Events list, filter bars, detail view, creation form
-│   │   ├── tasks/             # Role-scoped task lists, proof submission & validation
-│   │   ├── qr_attendance/     # Dynamic 60s TTL QR display, 25s auto-refresh, camera scanner
-│   │   ├── gallery/           # Media & document uploads categorized by year & event
-│   │   ├── dashboard/         # fl_chart analytics, KPI metrics, task distribution
-│   │   └── notifications/     # FCM service, topic subscriptions, in-app notification center
-│   ├── widgets/               # Reusable UI components, role badges, status chips
-│   ├── firebase_options.dart  # Firebase platform configuration
-│   └── main.dart              # Entrypoint with ProviderScope & notification initialization
-├── functions/                 # Node.js 20 Cloud Functions
-│   ├── index.js               # Callable auth claims, dynamic QR token, attendance check-in
-│   └── package.json           # Firebase Admin & Functions dependencies
-├── firestore.rules            # Strict role-based Firestore security rules
-├── storage.rules              # Storage bucket permissions by team and academic year
-├── firestore.indexes.json     # Compound query indexes
-└── firebase.json              # Firebase CLI & emulator configuration
-```
+| Tab | Label | Key | Notes |
+| :--- | :--- | :--- | :--- |
+| 1 | **Home** | `home` | Role-dispatched cockpit (`SuperAdmin` Desktop Studio / 5-Tab Mobile + 7 role homes) |
+| 2 | **Events** | `events` | Read-only for non-Faculty/non-Coordinator roles unless granted |
+| 3 | **Operations** | `operations` | 18-screen Operations Hub (`ExploreActivitiesView`) |
+| 4 | **Community** | `community` | Campus forum & discussions |
+| 5 | **Gallery** | `gallery` | Event media & memories hub |
+| 6 | **QR Scanner** | `scan_qr` | `BarcodeDetector` / `jsQR` scanner & 6-digit OTP Turnstile check-in |
 
 ---
 
-## ⚡ Quickstart: Running in Android Studio
+## Roles (9 Canonical Roles × 32 Permission Flags)
 
-### 1. Prerequisites
-- **Android Studio** installed (with Android SDK 34).
-- **Flutter SDK**: Ensure Flutter is extracted at `C:\src\flutter` (already configured in your Windows PATH).
-- **Git** and **Node.js** (v20+).
+Single source of truth: `backend/permissions_matrix.json` mirrored at `frontend/src/core/permissions_matrix.json`.
 
-### 2. Open in Android Studio
-1. Launch **Android Studio**.
-2. Click **Open** and select `E:\GEO HUB`.
-3. Open the terminal inside Android Studio and fetch packages:
-   ```bash
-   flutter pub get
-   ```
+| Role | Scope |
+| :--- | :--- |
+| `super_admin` | Master governance cockpit, module switchboard, dynamic matrix overrides, user/faculty lifecycle, force logout, OTA broadcasts |
+| `faculty` | Event/budget approval, archival, post assignments, audit log review |
+| `coordinator` | Event creation/cancellation, squads, meetings, attendance & operations oversight |
+| `management` | Logistics, duties, meetings/MoM sign-off, executive review |
+| `documentation` | Doc studio, report exports, event media uploads |
+| `treasurer` | Budget requests, expenses ledger, financial exports |
+| `promotion` | Campaigns, social posts, daily bulletins, notifications |
+| `volunteer` | Event attendance & scanner support |
+| `student` | Events registration, Turnstile QR/OTP check-in, forum, gallery, tasks |
 
-### 3. Connect Firebase
-1. In the [Firebase Console](https://console.firebase.google.com/):
-   - Register an Android app with package name: **`com.club.geohub`**.
-   - Download your official `google-services.json` and replace `android/app/google-services.json`.
-   - Enable **Authentication** (Email/Password).
-   - Enable **Cloud Firestore** and **Cloud Storage**.
-   - Enable **Cloud Messaging** (FCM).
-2. Generate or update `firebase_options.dart` using FlutterFire:
-   ```bash
-   dart pub global activate flutterfire_cli
-   flutterfire configure
-   ```
+---
 
-### 4. Deploy Backend Cloud Functions & Rules
-From the project root:
+## Quickstart (Local Development)
+
+### 1. Environment Variables (Backend)
+
+Never commit real secrets. Set environment variables before running in production:
+
 ```bash
-# Deploy Firestore & Storage Security Rules
-firebase deploy --only firestore:rules,storage
-
-# Deploy Cloud Functions
-firebase deploy --only functions
+SECRET_KEY=<strong-random-secret>
+ENV=production
+DATABASE_URL=mysql+pymysql://<user>:<password>@<host>:3306/<database>
+ALLOWED_ORIGINS=https://your-frontend.example,https://appassets.androidplatform.net
 ```
 
-### 5. Run the Application
-1. Start an Android Emulator or connect an Android device with USB debugging.
-2. Press **Run (Shift + F10)** or execute:
-   ```bash
-   flutter run
-   ```
+When `DATABASE_URL` and `TIDB_*` variables are unset locally, the backend falls back to `backend/geohub.db` (SQLite). Optional FCM/ngrok packages live in `backend/requirements-optional.txt`.
+
+### 2. Run Backend
+
+```powershell
+cd backend
+pip install -r requirements.txt
+python run.py
+# Swagger UI: http://127.0.0.1:8000/docs
+```
+
+### 3. Run Frontend
+
+```powershell
+cd frontend
+npm install
+npm run dev
+# Dev server: http://localhost:5173 (proxies /api and /health to 127.0.0.1:8000)
+```
+
+### 4. Build Android APK & OTA Release
+
+```powershell
+# Quick release + debug APK build
+build-apk.bat
+
+# Optional release signing env vars (falls back to debug keystore if unset)
+# GEOHUB_KEYSTORE_PATH, GEOHUB_KEYSTORE_PASSWORD, GEOHUB_KEY_ALIAS, GEOHUB_KEY_PASSWORD
+
+# Full 8-stage version bump + Vite build + APK compile + SHA-256 manifest + broadcast
+python backend/deploy_update.py --bump patch --notes "Release summary"
+```
 
 ---
 
-## 🔒 Security & Custom Claims Matrix
+## Testing & Quality Gates
 
-All sensitive operations (role elevation, attendance verification, team assignment) run through **Node.js Cloud Functions**, ensuring that client devices cannot directly manipulate roles or forge attendance:
+```powershell
+# Frontend unit tests, design lint, and production build
+cd frontend
+npm test
+npm run lint:design
+npm run build
 
-- **`assignTeamAdmin`**: Verifies caller is admin/super_admin, updates Auth Custom Claims (`role: 'team_admin'`), and adds the user to the team.
-- **`approveJoinRequest`**: Team lead confirms candidate and assigns a departmental role.
-- **`generateEventQr`**: Emits a single-use crypto token with a **60-second time-to-live (TTL)**.
-- **`markAttendanceFromQr`**: Verifies volunteer scanner assignment, ensures token is fresh and unused, records attendance and increments event counters atomically.
+# Backend tests (always isolate against a temp SQLite DB, never live TiDB)
+cd backend
+$env:DATABASE_URL="sqlite:///./test_geohub.db"
+python -m unittest test_auth_endpoints.py
+```
 
 ---
 
-## 🐍 FastAPI Backend Option (100% Free, Zero Billing)
+## Security Notes
 
-If you prefer Python / FastAPI without needing any Firebase credit cards:
-
-1. **Start the FastAPI Server**:
-   ```powershell
-   cd backend
-   python run.py
-   ```
-2. **Access Interactive Swagger Documentation**:
-   * Open: **`http://127.0.0.1:8000/docs`**
-   * Here you can test all endpoints directly in your browser:
-     * User registration with `@college.edu` validation
-     * Login & JWT token issuance
-     * Dynamic QR generation with 60s TTL
-     * Scanner verification and real-time attendance recording
-     * Task assignment and local file uploads (`/uploads/`)
-
+- Production `SECRET_KEY`, `DATABASE_URL`, and TiDB Cloud credentials must be configured as environment variables (`sync: false` in `render.yaml`).
+- All `/api/admin/*` mutating routes require `super_admin` authentication; `/api/users` and `/api/auth/users` require active authentication and return sanitized `UserResponse` DTOs.
+- Attendance check-in actively uses rotating 6-digit OTPs embedded in `GEO-PASS` QR codes (`POST /api/events/{id}/otp`, `POST /api/events/check-in-otp`). Alternative single-use 60s token endpoints with Haversine geofencing remain available at `POST /api/qr/generate` and `POST /api/qr/verify`.

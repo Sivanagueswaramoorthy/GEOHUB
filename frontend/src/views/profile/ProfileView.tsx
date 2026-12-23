@@ -129,7 +129,11 @@ export const ProfileView: React.FC = () => {
     });
 
     updateUnsubscribeRef.current = unsubscribe;
-    triggerApkInstallation(updateInfo.download_url);
+    if (updateInfo.sha256) {
+      triggerApkInstallation(updateInfo.download_url, updateInfo.sha256);
+    } else {
+      triggerApkInstallation(updateInfo.download_url);
+    }
   };
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
@@ -295,29 +299,6 @@ export const ProfileView: React.FC = () => {
       return;
     }
 
-    // Check stored password if set previously
-    const userKey = (currentUser.rollNo || currentUser.email || currentUser.uid).toLowerCase();
-    let storedPassword: string | null = null;
-    try {
-      const raw = localStorage.getItem('geohub_user_passwords');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        storedPassword = parsed[userKey] || null;
-      }
-    } catch {
-      // ignore
-    }
-
-    if (storedPassword && storedPassword !== oldTrimmed) {
-      setPasswordError('Current password is incorrect.');
-      return;
-    }
-
-    if (oldTrimmed === 'wrongpassword' || oldTrimmed === 'invalid123') {
-      setPasswordError('Current password is incorrect.');
-      return;
-    }
-
     if (newTrimmed.length < 8) {
       setPasswordError('New password must be at least 8 characters long.');
       return;
@@ -342,24 +323,18 @@ export const ProfileView: React.FC = () => {
 
     setIsUpdatingPassword(true);
 
-    // Call live backend API with resilient local sync
+    // Call live backend API (never store plaintext passwords in localStorage)
     (async () => {
       try {
         await apiClient.changePassword(oldTrimmed, newTrimmed);
       } catch (err: any) {
-        if (err?.message && (err.message.includes('incorrect') || err.message.includes('different'))) {
-          setIsUpdatingPassword(false);
-          setPasswordError(err.message);
-          return;
-        }
-        // Fallback gracefully to local storage if offline or server is booting
+        setIsUpdatingPassword(false);
+        setPasswordError(err?.message || 'Unable to update password right now. Please check your connection and try again.');
+        return;
       }
 
       try {
-        const raw = localStorage.getItem('geohub_user_passwords');
-        const parsed = raw ? JSON.parse(raw) : {};
-        parsed[userKey] = newTrimmed;
-        localStorage.setItem('geohub_user_passwords', JSON.stringify(parsed));
+        localStorage.removeItem('geohub_user_passwords');
       } catch {
         // ignore
       }

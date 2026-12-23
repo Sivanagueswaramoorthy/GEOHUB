@@ -254,6 +254,34 @@ export const VolunteerScanView: React.FC = () => {
       scanLockRef.current = true;
 
       try {
+        // 0. Primary server-issued single-use QR token: GEO-QR:<eventId>:<phase>:<GEO-HEX>
+        if (text.startsWith('GEO-QR:')) {
+          const parts = text.split(':');
+          const eventId = parts[1]?.trim();
+          const phase = parts[2]?.trim() === 'exit' ? 'exit' : 'entry';
+          const serverToken = parts[3]?.trim();
+          if (eventId && serverToken) {
+            setIsVerifying(true);
+            try {
+              const verifyRes = await apiClient.verifyQrToken(eventId, serverToken, undefined, undefined, phase);
+              refreshCloudData?.().catch(() => {});
+              showSuccessPopup({
+                userName: verifyRes.attendee_name || 'Student',
+                userRoll: verifyRes.attendee_id || '',
+                eventName: events.find((e) => e.id === eventId)?.title || eventId,
+                mode: 'QR Scan',
+                timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                status: phase === 'exit' ? 'Exit • Verified' : 'Present • Verified',
+              });
+            } catch (err: any) {
+              showErrorPopup('QR Verification Failed', String(err?.message || 'Invalid, expired, or duplicate QR token.'));
+            } finally {
+              setIsVerifying(false);
+            }
+            return;
+          }
+        }
+
         // 1. JSON QR payload: { eventId, otp }
         if (text.startsWith('{')) {
           try {

@@ -1,6 +1,7 @@
+import json
 import os
 import time
-from typing import Optional
+from typing import List, Optional
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 from config import settings
 from database import engine, Base, SessionLocal, get_db
 import models
+import schemas
 import auth
 from routers import (
     auth_router,
@@ -43,10 +45,10 @@ app = FastAPI(
     description="GeoHub FastAPI Backend for Club Orchestration & Smart QR Attendance",
 )
 
-# Enable CORS for Flutter mobile/web
+# Enable CORS using explicit origin allowlist from configuration
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -133,16 +135,15 @@ app.include_router(audit_router.router, prefix=settings.API_V1_STR)
 app.include_router(finance_router.router, prefix=settings.API_V1_STR)
 app.include_router(app_router.router, prefix=settings.API_V1_STR)
 app.include_router(admin_router.router, prefix=settings.API_V1_STR)
-app.include_router(admin_router.router, prefix="/api/v1")
-app.include_router(admin_router.router, prefix="/superadmin")
-app.include_router(admin_router.router)
 app.include_router(sync_router.router, prefix=settings.API_V1_STR)
 
-@app.get("/users")
-@app.get("/api/users")
-@app.get(f"{settings.API_V1_STR}/users")
-def get_global_users_directory(db: Session = Depends(get_db)):
-    """Global public roster endpoint ensuring multi-device synchronization without 404/401 errors."""
+@app.get("/users", response_model=List[schemas.UserResponse])
+@app.get(f"{settings.API_V1_STR}/users", response_model=List[schemas.UserResponse])
+def get_global_users_directory(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_active_user),
+):
+    """Authenticated roster endpoint returning sanitized UserResponse DTOs (never password hashes)."""
     return db.query(models.User).order_by(models.User.name.asc()).all()
 
 @app.get("/me/modules")

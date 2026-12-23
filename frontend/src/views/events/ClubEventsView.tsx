@@ -50,6 +50,7 @@ export const ClubEventsView: React.FC = () => {
     setSelectedEventId,
     registerForEvent,
     createEvent,
+    returnEventToDraft,
     cancelEvent,
     setActiveTab,
     showToast,
@@ -80,9 +81,11 @@ export const ClubEventsView: React.FC = () => {
   const [selectedFilter, setSelectedFilter] = useState<EventFilter>('All');
   const [activeEvent, setActiveEvent] = useState<EventModel | null>(null);
 
-  // Cancellation Sheet State
+  // Cancellation & Return-to-Draft Sheet State
   const [isCancelSheetOpen, setIsCancelSheetOpen] = useState(false);
   const [cancellationReason, setCancellationReason] = useState('');
+  const [isReturnSheetOpen, setIsReturnSheetOpen] = useState(false);
+  const [returnReasonInput, setReturnReasonInput] = useState('');
 
   // Event Creation Stepper State (Step 1, 2, 3)
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -183,6 +186,23 @@ export const ClubEventsView: React.FC = () => {
     }
   };
 
+  const handleConfirmReturn = async () => {
+    if (!activeEvent) return;
+    const cleanReason = returnReasonInput.trim();
+    if (!cleanReason) {
+      showToast('Please provide a reason for returning this event to draft.', 'error');
+      return;
+    }
+    const res = await returnEventToDraft(activeEvent.id, cleanReason);
+    if (res.success) {
+      setIsReturnSheetOpen(false);
+      setReturnReasonInput('');
+      setActiveEvent((prev) =>
+        prev ? { ...prev, status: 'draft', returnReason: cleanReason } : null
+      );
+    }
+  };
+
   // Submit new event proposal
   const handleFinalSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -204,8 +224,6 @@ export const ClubEventsView: React.FC = () => {
       capacity: parseInt(newCapacity, 10) || 100,
       description: `GeoHub Chapter Event at ${newVenue}. Type: ${newType.toUpperCase()}. Duties assigned across Promotion, Documentation, Treasurer, and MoM.`,
       status: isFaculty ? 'approved' : 'submitted',
-      entryOtp: '482910',
-      exitOtp: newType === 'external' ? '918273' : undefined,
       duties: [
         {
           squad: 'Promotion',
@@ -366,6 +384,16 @@ export const ClubEventsView: React.FC = () => {
               <div className="mt-2 p-3 rounded-2xl bg-[rgba(217,83,79,0.2)] border border-[#D9534F] text-xs font-bold text-white flex items-center gap-2">
                 <AlertCircle size={16} strokeWidth={1.75} className="shrink-0 text-[#D9534F]" />
                 <span>Cancelled: {activeEvent.cancellationReason || 'Event cancelled by coordinator'}</span>
+              </div>
+            )}
+
+            {activeEvent.status === 'draft' && activeEvent.returnReason && (
+              <div
+                data-testid="event-return-reason-banner"
+                className="mt-2 p-3 rounded-2xl bg-amber-500/20 border border-amber-300 text-xs font-bold text-white flex items-center gap-2"
+              >
+                <AlertCircle size={16} strokeWidth={1.75} className="shrink-0 text-amber-300" />
+                <span>Returned to Draft: {activeEvent.returnReason}</span>
               </div>
             )}
           </div>
@@ -536,6 +564,21 @@ export const ClubEventsView: React.FC = () => {
                 </div>
               </div>
 
+              {/* Return to Draft Button (Approvers on submitted proposals) */}
+              {perms.canApproveEvents && activeEvent.status === 'submitted' && (
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    data-testid="btn-return-event-draft"
+                    onClick={() => setIsReturnSheetOpen(true)}
+                    className="w-full py-3 rounded-full border border-amber-500 text-xs font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 transition-all cursor-pointer touch-target-44 flex items-center justify-center gap-2"
+                  >
+                    <AlertCircle size={16} strokeWidth={1.75} />
+                    <span>Return to Draft</span>
+                  </button>
+                </div>
+              )}
+
               {/* Cancel Event Button (Faculty/Coordinator only) */}
               {activeEvent.status !== 'cancelled' && (
                 <div className="pt-2">
@@ -622,6 +665,47 @@ export const ClubEventsView: React.FC = () => {
                 onClick={handleConfirmCancel}
               >
                 Confirm Cancellation
+              </PillButton>
+            </div>
+          </div>
+        </BottomSheet>
+
+        {/* Mandatory Return-to-Draft Reason Sheet */}
+        <BottomSheet
+          isOpen={isReturnSheetOpen}
+          onClose={() => setIsReturnSheetOpen(false)}
+          title="Return Proposal to Draft"
+          subtitle="Provide feedback explaining what needs revision"
+        >
+          <div className="flex flex-col gap-4 py-2 select-none">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="event-return-reason-input" className="text-xs font-bold text-[#051F20] pl-1">
+                Return Reason (required)
+              </label>
+              <textarea
+                id="event-return-reason-input"
+                data-testid="event-return-reason-input"
+                value={returnReasonInput}
+                onChange={(e) => setReturnReasonInput(e.target.value)}
+                placeholder="Explain the changes needed before re-submission..."
+                className="w-full h-28 p-3 rounded-2xl border border-[#DAF1DE] bg-[#F6FBF7] text-xs font-medium text-[#051F20] outline-none focus:border-[#163832]"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 pt-2">
+              <PillButton
+                variant="ghost"
+                onClick={() => setIsReturnSheetOpen(false)}
+              >
+                Cancel
+              </PillButton>
+              <PillButton
+                variant="primary"
+                fullWidth
+                disabled={returnReasonInput.trim().length === 0}
+                onClick={() => void handleConfirmReturn()}
+              >
+                Confirm Return
               </PillButton>
             </div>
           </div>

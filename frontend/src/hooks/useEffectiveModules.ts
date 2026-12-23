@@ -9,6 +9,18 @@ export interface EffectiveModulesState {
   refresh: () => Promise<void>;
 }
 
+const DEFAULT_EFFECTIVE_MODULES: Record<string, boolean> = {
+  events: true,
+  members: true,
+  squads: true,
+  finance: true,
+  qr_attendance: true,
+  archives: true,
+  campaigns: true,
+  forum: true,
+  documents: true,
+};
+
 export function useEffectiveModules(): EffectiveModulesState {
   const { currentUser, isAuthenticated } = useApp();
   const [modules, setModules] = useState<Record<string, boolean>>({});
@@ -21,40 +33,21 @@ export function useEffectiveModules(): EffectiveModulesState {
     }
 
     if (currentUser.role === 'super_admin') {
-      // SuperAdmin always has effective access to everything
-      setModules({
-        events: true,
-        tasks: true,
-        approvals: true,
-        gallery: true,
-        attendance: true,
-        finance: true,
-        inventory: true,
-        forum: true,
-        reports: true,
-      });
+      // SuperAdmin always has effective access to every canonical module
+      setModules({ ...DEFAULT_EFFECTIVE_MODULES });
       return;
     }
 
     setLoading(true);
     try {
-      const res = await apiClient.getEffectiveModules();
-      if (res && res.modules) {
-        setModules(res.modules);
+      const res: any = await apiClient.getEffectiveModules();
+      if (res && typeof res === 'object') {
+        const resolved = res.modules && typeof res.modules === 'object' ? res.modules : res;
+        setModules({ ...DEFAULT_EFFECTIVE_MODULES, ...resolved });
       }
     } catch {
-      // Fallback: all enabled by default in offline/local demo mode
-      setModules({
-        events: true,
-        tasks: true,
-        approvals: true,
-        gallery: true,
-        attendance: true,
-        finance: true,
-        inventory: true,
-        forum: true,
-        reports: true,
-      });
+      // Fallback: all enabled by default in offline/local mode
+      setModules({ ...DEFAULT_EFFECTIVE_MODULES });
     } finally {
       setLoading(false);
     }

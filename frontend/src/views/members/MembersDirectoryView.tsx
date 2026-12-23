@@ -9,6 +9,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { getRolePermissions } from '../../core/permissions';
 import { UserModel, UserRole } from '../../types';
 import {
   Avatar,
@@ -26,8 +27,15 @@ export const MembersDirectoryView: React.FC = () => {
     currentUser,
     changeStudentPost,
     updateUserRoleAndTeam,
+    approvePendingUser,
+    rejectPendingUser,
     setActiveTab,
   } = useApp();
+
+  const perms = getRolePermissions(currentUser.role);
+  const canApprovePending = perms.canManageMembers || perms.canAssignPosts;
+  const [showPendingOnly, setShowPendingOnly] = useState(false);
+  const pendingUsers = useMemo(() => users.filter((u) => u.status === 'pending'), [users]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSquad, setSelectedSquad] = useState('All');
@@ -76,6 +84,7 @@ export const MembersDirectoryView: React.FC = () => {
 
   const filteredUsers = useMemo(() => {
     return users.filter((u) => {
+      if (showPendingOnly && u.status !== 'pending') return false;
       // 1. Squad filter
       if (selectedSquad !== 'All' && !(u.team || '').toLowerCase().includes(selectedSquad.toLowerCase())) {
         return false;
@@ -117,7 +126,7 @@ export const MembersDirectoryView: React.FC = () => {
       }
       return true;
     });
-  }, [users, selectedSquad, filterState, searchQuery]);
+  }, [users, showPendingOnly, selectedSquad, filterState, searchQuery]);
 
   const counts = useMemo(() => {
     const active = users.filter((u) => u.status === 'active').length;
@@ -252,6 +261,28 @@ export const MembersDirectoryView: React.FC = () => {
 
         {/* Squad Filter Chips */}
         <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }} className="no-scrollbar">
+          {canApprovePending && (
+            <button
+              type="button"
+              data-testid="filter-pending-members"
+              onClick={() => setShowPendingOnly((prev) => !prev)}
+              style={{
+                height: '32px',
+                padding: '0 14px',
+                borderRadius: '9999px',
+                fontSize: '12px',
+                fontWeight: 700,
+                backgroundColor: showPendingOnly ? '#163832' : '#FEF3C7',
+                color: showPendingOnly ? '#FFFFFF' : '#78350F',
+                border: showPendingOnly ? '1px solid #163832' : '1px solid #F59E0B',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+              }}
+            >
+              Pending ({pendingUsers.length})
+            </button>
+          )}
           {squads.map((sq) => {
             const isActive = selectedSquad === sq;
             return (
@@ -400,9 +431,28 @@ export const MembersDirectoryView: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Right Action: Assign post / Protected */}
-                  <div style={{ flexShrink: 0 }}>
-                    {isLastFaculty ? (
+                  {/* Right Action: Pending Approve/Reject OR Assign post / Protected */}
+                  <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    {canApprovePending && u.status === 'pending' ? (
+                      <>
+                        <PillButton
+                          variant="primary"
+                          size="sm"
+                          data-testid={`btn-approve-member-${u.uid}`}
+                          onClick={() => void approvePendingUser(u.uid)}
+                        >
+                          Approve
+                        </PillButton>
+                        <PillButton
+                          variant="destructive"
+                          size="sm"
+                          data-testid={`btn-reject-member-${u.uid}`}
+                          onClick={() => void rejectPendingUser(u.uid)}
+                        >
+                          Reject
+                        </PillButton>
+                      </>
+                    ) : isLastFaculty ? (
                       <div
                         title="Last faculty account cannot be demoted"
                         style={{

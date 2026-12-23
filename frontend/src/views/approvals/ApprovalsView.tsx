@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { getRolePermissions, normalizeRole } from '../../core/permissions';
 import {
   SegmentedTabs,
   PillButton,
@@ -10,7 +11,12 @@ import {
 } from '../../components/shared';
 
 export const ApprovalsView: React.FC = () => {
-  const { approvals, approveItem, rejectItem, currentUser, showToast } = useApp();
+  const { approvals, approveItem, rejectItem, checkBudgetRequest, currentUser, showToast } = useApp();
+  const perms = getRolePermissions(currentUser.role);
+  const normRole = normalizeRole(currentUser.role);
+  const isSuperAdmin = normRole === 'super_admin';
+  const canCheckBudget = !isSuperAdmin && perms.canCheckBudget;
+  const canApproveBudget = !isSuperAdmin && perms.canApproveBudget;
   const [activeTab, setActiveTab] = useState<string>('all');
   const [rejectItemTarget, setRejectItemTarget] = useState<{ id: string; title: string } | null>(null);
 
@@ -139,11 +145,40 @@ export const ApprovalsView: React.FC = () => {
                     borderTop: '1px solid #DAF1DE',
                   }}
                 >
-                  {/* FIN-02 / DEC-02: Self-budget approval denial */}
-                  {item.type === 'budget' && (currentUser.role === 'treasurer' || item.applicantName === currentUser.name) ? (
-                    <span className="text-xs font-semibold text-[#235347] py-1">
-                      Submitted to President for sanction (Treasurer self-approval blocked)
-                    </span>
+                  {/* Separation of duties: Treasurer checks; Coordinator approves; super_admin & faculty never approve budgets */}
+                  {item.type === 'budget' ? (
+                    <>
+                      {canCheckBudget && (
+                        <PillButton
+                          variant="secondary"
+                          fullWidth
+                          onClick={() => void checkBudgetRequest(item.id)}
+                        >
+                          Check Request
+                        </PillButton>
+                      )}
+                      {canApproveBudget && item.applicantId !== currentUser.uid ? (
+                        <PillButton
+                          variant="primary"
+                          fullWidth
+                          onClick={() => approveItem(item.id)}
+                        >
+                          Approve (Final)
+                        </PillButton>
+                      ) : !canCheckBudget ? (
+                        <span className="text-xs font-semibold text-[#235347] py-1">
+                          Treasurer check &amp; Coordinator approval required
+                        </span>
+                      ) : null}
+                      {(canCheckBudget || canApproveBudget) && (
+                        <PillButton
+                          variant="destructive"
+                          onClick={() => setRejectItemTarget({ id: item.id, title: item.title })}
+                        >
+                          Reject
+                        </PillButton>
+                      )}
+                    </>
                   ) : (
                     <>
                       <PillButton
@@ -154,21 +189,8 @@ export const ApprovalsView: React.FC = () => {
                           showToast && showToast(`✓ Sanctioned proposal: ${item.title}`);
                         }}
                       >
-                        {item.type === 'budget' && currentUser.role === 'coordinator' ? 'President Approve (Final)' : 'Approve'}
+                        Approve
                       </PillButton>
-
-                      {/* Faculty Flag for Review button (DEC-02) */}
-                      {currentUser.role === 'faculty' && item.type === 'budget' && (
-                        <PillButton
-                          variant="secondary"
-                          onClick={() => {
-                            showToast && showToast(`Flagged "${item.title}" for review hold.`, 'info');
-                          }}
-                        >
-                          Flag
-                        </PillButton>
-                      )}
-
                       <PillButton
                         variant="destructive"
                         onClick={() => setRejectItemTarget({ id: item.id, title: item.title })}

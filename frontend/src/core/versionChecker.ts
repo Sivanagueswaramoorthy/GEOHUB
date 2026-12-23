@@ -251,7 +251,7 @@ let activeWebProgressTimer: number | null = null;
 /**
  * Triggers APK download and native package installation.
  */
-export function triggerApkInstallation(rawDownloadUrl: string): void {
+export function triggerApkInstallation(rawDownloadUrl: string, expectedSha256?: string): void {
   const baseUrl = resolveApiBaseUrl();
   let fullUrl = rawDownloadUrl;
 
@@ -269,9 +269,14 @@ export function triggerApkInstallation(rawDownloadUrl: string): void {
     }
   }
 
-  // Check for native Android bridge
-  if (typeof window !== 'undefined' && (window as any).AndroidBridge?.downloadAndInstallApk) {
-    (window as any).AndroidBridge.downloadAndInstallApk(fullUrl);
+  // Check for native Android bridge (prefer SHA-256 verified installer when available)
+  const bridge = typeof window !== 'undefined' ? (window as any).AndroidBridge : null;
+  if (bridge?.downloadAndInstallApkVerified && expectedSha256) {
+    bridge.downloadAndInstallApkVerified(fullUrl, expectedSha256);
+    return;
+  }
+  if (bridge?.downloadAndInstallApk) {
+    bridge.downloadAndInstallApk(fullUrl);
     return;
   }
 

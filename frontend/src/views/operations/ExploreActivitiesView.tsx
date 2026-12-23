@@ -9,9 +9,6 @@ import {
   can,
   isEventEnded,
   normalizeHubRole,
-  MOCK_POSTS_WITH_STATUSES,
-  MOCK_SQUAD_GRANTS,
-  CampaignPostItem,
   SquadGrant,
 } from '../../core/permissions';
 import {
@@ -115,7 +112,13 @@ function savePersistedState<T>(key: string, data: T): void {
 }
 
 export const ExploreActivitiesView: React.FC = () => {
-  const { currentUser, events, setActiveTab } = useApp();
+  const {
+    currentUser,
+    events,
+    budgetRequests: ctxBudgetRequests,
+    expenses: ctxExpenses,
+    setActiveTab,
+  } = useApp();
   const [selectedModule, setSelectedModule] = useState<ModuleId | null>(() => {
     if (typeof window === 'undefined') return null;
     const match = window.location.hash.match(/[?&]module=([a-z_]+)/);
@@ -171,27 +174,49 @@ export const ExploreActivitiesView: React.FC = () => {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  // Persistent operational state across navigation and browser restarts
-  const [budgetRequests, setBudgetRequests] = useState<BudgetRequest[]>(() => {
-    return loadPersistedState('geohub_store_hub_budget_requests', []);
-  });
-  const [expenses, setExpenses] = useState<ExpenseItem[]>(() => {
-    return loadPersistedState('geohub_store_hub_expenses', []);
-  });
+  // Unified live budget & expense state from AppContext (replaces isolated hub localStorage silos)
+  const budgetRequests: BudgetRequest[] = (ctxBudgetRequests || []).map((b) => ({
+    id: b.id,
+    title: b.reason || `${b.teamName} Budget Request`,
+    event: b.eventId ? (events.find((e) => e.id === b.eventId)?.title || b.eventId) : 'General Operations',
+    amount: b.requestedAmount,
+    category: b.teamName,
+    requesterId: b.requestedBy,
+    requesterName: b.requestedBy,
+    status:
+      b.status === 'checked'
+        ? 'Checked'
+        : b.status === 'approved'
+        ? 'Approved'
+        : b.status === 'rejected'
+        ? 'Rejected'
+        : 'Pending',
+    date: (b.requestedAt || new Date().toISOString()).split('T')[0],
+    note: b.reason,
+    checkedBy: b.checkedBy,
+    checkedAt: b.checkedAt,
+  }));
+
+  const expenses: ExpenseItem[] = (ctxExpenses || []).map((e) => ({
+    id: e.id,
+    event: e.eventTitle || 'General Club Operations',
+    amount: e.amount,
+    category: e.category,
+    description: e.title,
+    actor: e.paidBy,
+    time: (e.buyingDate || new Date().toISOString()).split('T')[0],
+    billProof: e.receiptUrl,
+  }));
+
+  const setBudgetRequests: React.Dispatch<React.SetStateAction<BudgetRequest[]>> = () => {};
+  const setExpenses: React.Dispatch<React.SetStateAction<ExpenseItem[]>> = () => {};
+
   const [grants, setGrants] = useState<SquadGrant[]>(() => {
     return loadPersistedState('geohub_store_hub_grants', []);
   });
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() => {
     return loadPersistedState('geohub_store_hub_audit_logs', []);
   });
-
-  useEffect(() => {
-    savePersistedState('geohub_store_hub_budget_requests', budgetRequests);
-  }, [budgetRequests]);
-
-  useEffect(() => {
-    savePersistedState('geohub_store_hub_expenses', expenses);
-  }, [expenses]);
 
   useEffect(() => {
     savePersistedState('geohub_store_hub_grants', grants);
@@ -262,7 +287,7 @@ export const ExploreActivitiesView: React.FC = () => {
     if (moduleId === 'approvals') return 3;
     if (moduleId === 'lead_activity_review') return 2;
     if (moduleId === 'treasury') {
-      return budgetRequests.filter((b) => b.status === 'Pending').length;
+      return budgetRequests.filter((b) => b.status === 'Pending' || b.status === 'Checked').length;
     }
     return 0;
   };

@@ -1,7 +1,7 @@
 import json
 import secrets
 from typing import List, Optional, Dict
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
 from database import get_db
@@ -20,7 +20,9 @@ def _serialize_event(e: models.Event, registered_ids: Optional[List[str]] = None
         description=e.description,
         budget=e.budget,
         poster_url=e.poster_url,
-        status=e.status,
+        status="completed" if (e.status or "").lower() == "done" else e.status,
+        event_scope=getattr(e, "event_scope", None) or "internal",
+        return_reason=getattr(e, "return_reason", None),
         cancellation_reason=e.cancellation_reason,
         academic_year=e.academic_year,
         volunteer_user_ids=json.loads(e.volunteer_user_ids or "[]"),
@@ -152,13 +154,12 @@ def _perform_otp_checkin(
         check_in_time=attendance.check_in_time,
     )
 
-# Allowed sequential transitions
+# Allowed sequential transitions (merged done -> completed; added submitted -> draft return)
 ALLOWED_TRANSITIONS = {
     "draft": ["submitted", "cancelled"],
-    "submitted": ["approved", "cancelled"],
+    "submitted": ["draft", "approved", "cancelled"],
     "approved": ["live", "cancelled"],
-    "live": ["done", "completed", "cancelled"],
-    "done": ["archived"],
+    "live": ["completed", "cancelled"],
     "completed": ["archived"],
     "archived": [],
     "cancelled": []
@@ -173,13 +174,15 @@ def get_events(
     current_user: Optional[models.User] = Depends(auth.get_optional_user)
 ):
     query = db.query(models.Event)
-    norm_role = auth.normalize_role(current_user.role) if current_user else "coordinator"
+    # Unauthenticated callers default to least-privilege student visibility (public statuses only)
+    norm_role = auth.normalize_role(current_user.role) if current_user else "student"
 
-    # Regular students only see approved, live, done, completed
+    # Regular students only see approved, live, completed
     if norm_role == "student":
-        query = query.filter(models.Event.status.in_(["approved", "live", "done", "completed"]))
+        query = query.filter(models.Event.status.in_(["approved", "live", "completed", "done"]))
     elif status:
-        query = query.filter(models.Event.status == status)
+        norm_status = "completed" if status.lower().strip() == "done" else status.lower().strip()
+        query = query.filter(models.Event.status == norm_status)
 
     if type:
         query = query.filter(models.Event.type == type)
@@ -199,16 +202,31 @@ def get_events(
 @router.post("/check-in-otp", response_model=schemas.OtpCheckInResponse)
 def check_in_with_event_otp(
     req: schemas.OtpCheckInRequest,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_active_user)
 ):
-    return _perform_otp_checkin(
-        db=db,
-        current_user=current_user,
-        otp=req.otp,
-        event_id=req.event_id,
-        phase=req.phase or "entry",
-    )
+    client_ip = request.client.host if request.client else "unknown"
+    rate_key = f"otp:{client_ip}:{current_user.id}"
+    if auth.otp_rate_limiter.is_blocked(rate_key):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed OTP attempts. Please wait 5 minutes or use QR pass."
+        )
+    try:
+        res = _perform_otp_checkin(
+            db=db,
+            current_user=current_user,
+            otp=req.otp,
+            event_id=req.event_id,
+            phase=req.phase or "entry",
+        )
+        auth.otp_rate_limiter.reset(rate_key)
+        return res
+    except HTTPException as exc:
+        if exc.status_code == 400:
+            auth.otp_rate_limiter.record_failure(rate_key)
+        raise
 
 @router.get("/{event_id}", response_model=schemas.EventResponse)
 def get_event(event_id: str, db: Session = Depends(get_db)):
@@ -226,15 +244,9 @@ def get_event(event_id: str, db: Session = Depends(get_db)):
 def create_event(
     event_in: schemas.EventCreate,
     db: Session = Depends(get_db),
-    creator: Optional[models.User] = Depends(auth.get_optional_user)
+    creator: models.User = Depends(auth.require_permission("canCreateEditEvents"))
 ):
-    if creator and not auth.has_permission(creator, "canCreateEditEvents"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Permission denied: Missing 'canCreateEditEvents' permission."
-        )
-
-    creator_id = creator.id if creator else "u_coordinator_01"
+    creator_id = creator.id
 
     # Coordinator creates events in 'draft' or 'submitted'
     new_event = models.Event(
@@ -247,6 +259,7 @@ def create_event(
         poster_url=event_in.poster_url,
         academic_year=event_in.academic_year or "2025-26",
         status=event_in.status if event_in.status in ["draft", "submitted", "approved", "live"] else "approved",
+        event_scope="external" if (event_in.event_scope or "").lower().strip() == "external" else "internal",
         assigned_scanner_user_ids="[]",
         volunteer_user_ids="[]",
         geofence_enabled=event_in.geofence_enabled or False,
@@ -280,6 +293,8 @@ def create_event(
         budget=new_event.budget,
         poster_url=new_event.poster_url,
         status=new_event.status,
+        event_scope=new_event.event_scope or "internal",
+        return_reason=new_event.return_reason,
         cancellation_reason=new_event.cancellation_reason,
         academic_year=new_event.academic_year,
         volunteer_user_ids=[],
@@ -323,6 +338,7 @@ def create_event(
 def update_event_status(
     event_id: str,
     status_in: str,
+    reason: Optional[str] = None,
     db: Session = Depends(get_db),
     actor: models.User = Depends(auth.get_current_active_user)
 ):
@@ -331,7 +347,9 @@ def update_event_status(
         raise HTTPException(status_code=404, detail="Event not found.")
 
     target_status = status_in.lower().strip()
-    current_status = event.status.lower()
+    if target_status == "done":
+        target_status = "completed"
+    current_status = "completed" if event.status.lower() == "done" else event.status.lower()
 
     # Lifecycle State Machine: check allowed transitions
     allowed = ALLOWED_TRANSITIONS.get(current_status, [])
@@ -342,17 +360,24 @@ def update_event_status(
         )
 
     # Permission enforcement per transition
-    if target_status == "submitted":
+    if target_status == "draft" and current_status == "submitted":
+        if not auth.has_permission(actor, "canApproveEvents"):
+            raise HTTPException(status_code=403, detail="Permission denied: Approver role required to return an event to draft.")
+        clean_reason = (reason or "").strip()
+        if not clean_reason:
+            raise HTTPException(status_code=400, detail="A mandatory non-empty reason is required to return a submitted event to draft.")
+        event.return_reason = clean_reason
+
+    elif target_status == "submitted":
         if not auth.has_permission(actor, "canCreateEditEvents"):
             raise HTTPException(status_code=403, detail="Permission denied: Coordinator role required to submit events.")
 
     elif target_status == "approved":
-        # Only faculty can approve events! Coordinator CAN NEVER approve their own events.
+        # Only approvers can approve events! Coordinator CAN NEVER approve their own events.
         if not auth.has_permission(actor, "canApproveEvents"):
-            raise HTTPException(status_code=403, detail="Permission denied: Faculty role required to approve events. Coordinators cannot approve events.")
+            raise HTTPException(status_code=403, detail="Permission denied: Approver role required to approve events.")
 
     elif target_status == "archived":
-        # Only faculty can archive events!
         if not auth.has_permission(actor, "canArchiveEvents"):
             raise HTTPException(status_code=403, detail="Permission denied: Only Faculty can archive events.")
 
@@ -362,7 +387,7 @@ def update_event_status(
             detail="To cancel an event, use the cancellation endpoint with a mandatory reason: PATCH /events/{id}/cancel"
         )
 
-    elif target_status in ["live", "done", "completed"]:
+    elif target_status in ["live", "completed"]:
         norm_role = auth.normalize_role(actor.role)
         if norm_role not in ["faculty", "coordinator", "super_admin"]:
             raise HTTPException(status_code=403, detail="Permission denied: Faculty or Coordinator role required.")
@@ -530,7 +555,8 @@ def generate_or_publish_event_otp(
         raise HTTPException(status_code=403, detail="Only authorized staff or assigned scanners can generate event OTPs.")
 
     now = datetime.utcnow()
-    ttl = max(15, min(300, int(req.ttl_seconds or 20)))
+    # Cap fallback OTP lifetime to 60 seconds
+    ttl = max(15, min(60, int(req.ttl_seconds or 20)))
     expires_at = now + timedelta(seconds=ttl)
 
     raw_otp = (req.otp or "").strip()
@@ -573,16 +599,31 @@ def generate_or_publish_event_otp(
 def check_in_specific_event_otp(
     event_id: str,
     req: schemas.OtpCheckInRequest,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_active_user)
 ):
-    return _perform_otp_checkin(
-        db=db,
-        current_user=current_user,
-        otp=req.otp,
-        event_id=event_id,
-        phase=req.phase or "entry",
-    )
+    client_ip = request.client.host if request.client else "unknown"
+    rate_key = f"otp:{client_ip}:{current_user.id}:{event_id}"
+    if auth.otp_rate_limiter.is_blocked(rate_key):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed OTP attempts. Please wait 5 minutes or use QR pass."
+        )
+    try:
+        res = _perform_otp_checkin(
+            db=db,
+            current_user=current_user,
+            otp=req.otp,
+            event_id=event_id,
+            phase=req.phase or "entry",
+        )
+        auth.otp_rate_limiter.reset(rate_key)
+        return res
+    except HTTPException as exc:
+        if exc.status_code == 400:
+            auth.otp_rate_limiter.record_failure(rate_key)
+        raise
 
 @router.get("/{event_id}/is-registered")
 def is_registered(
@@ -622,10 +663,15 @@ def update_event(
         event.budget = event_in.budget
     if event_in.poster_url is not None:
         event.poster_url = event_in.poster_url
-    if event_in.status is not None:
-        event.status = event_in.status
+    if event_in.status is not None and event_in.status.lower().strip() != (event.status or "").lower():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Event status cannot be changed directly via PUT /events/{id}. Use PATCH /events/{id}/status or /cancel."
+        )
     if event_in.academic_year is not None:
         event.academic_year = event_in.academic_year
+    if event_in.event_scope is not None:
+        event.event_scope = "external" if event_in.event_scope.lower().strip() == "external" else "internal"
 
     db.commit()
     db.refresh(event)

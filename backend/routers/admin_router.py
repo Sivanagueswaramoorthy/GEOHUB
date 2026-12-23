@@ -1,4 +1,6 @@
 import json
+import secrets
+import uuid
 from datetime import datetime, timedelta
 from typing import Dict, Any, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status, Body
@@ -9,6 +11,7 @@ from database import get_db, SessionLocal, engine, Base
 import models
 import auth
 import schemas
+from routers.sync_router import broadcast_sync_event
 
 router = APIRouter(prefix="/admin", tags=["SuperAdmin Governance & Operation Controls"])
 
@@ -95,7 +98,7 @@ def get_platform_modules(db: Session = Depends(get_db)):
 def update_platform_modules(
     payload: Dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_superadmin)
 ):
     """Allows SuperAdmin to toggle platform modules on or off."""
     # Support both flat {"events": false} and nested {"modules": {"events": false}}
@@ -136,7 +139,10 @@ def update_platform_modules(
     return {"status": "success", "modules": modules}
 
 @router.get("/roles-credentials")
-def get_roles_credentials(db: Session = Depends(get_db)):
+def get_roles_credentials(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_superadmin)
+):
     """
     Returns credentials, usernames/roll numbers, scholar names, emails,
     and account statuses for all 8 official chapter roles.
@@ -178,7 +184,11 @@ def get_roles_credentials(db: Session = Depends(get_db)):
     return results
 
 @router.post("/set-role-credentials")
-def set_role_credentials(payload: RoleCredentialPayload, db: Session = Depends(get_db)):
+def set_role_credentials(
+    payload: RoleCredentialPayload,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_superadmin)
+):
     """
     Allows SuperAdmin to set or update the Username (Roll No / Email),
     scholar name, and password for any role.
@@ -198,14 +208,16 @@ def set_role_credentials(payload: RoleCredentialPayload, db: Session = Depends(g
     default_post = default_meta["default_post"] if default_meta else "Officer"
 
     if not user:
-        # Create new user record
+        # Create new user record (generate random temp password if none provided)
+        raw_pwd = (payload.password or "").strip() or secrets.token_urlsafe(12)
         user = models.User(
             roll_no=roll_no_clean,
             name=payload.name or default_name,
             email=payload.email or default_email,
             role=role_key,
             post=default_post,
-            hashed_password=auth.get_password_hash(payload.password or "GeoHub2026!"),
+            hashed_password=auth.get_password_hash(raw_pwd),
+            must_change_password=not bool((payload.password or "").strip()),
             status=payload.status or "active",
         )
         db.add(user)
@@ -251,7 +263,9 @@ def set_role_credentials(payload: RoleCredentialPayload, db: Session = Depends(g
     }
 
 @router.get("/permissions-matrix")
-def get_permissions_matrix():
+def get_permissions_matrix(
+    current_user: models.User = Depends(auth.get_current_active_user)
+):
     """
     Returns the complete list of operation flags and current effective
     authorities for all roles, including live overrides.
@@ -259,7 +273,11 @@ def get_permissions_matrix():
     return auth.get_effective_matrix()
 
 @router.put("/permissions-matrix")
-def update_permissions_matrix(payload: MatrixUpdatePayload, db: Session = Depends(get_db)):
+def update_permissions_matrix(
+    payload: MatrixUpdatePayload,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_superadmin)
+):
     """
     Updates operational authorities for a role.
     Supports individual flag toggling, or master 'enable_all' / 'disable_all'.
@@ -333,7 +351,11 @@ def update_permissions_matrix(payload: MatrixUpdatePayload, db: Session = Depend
     }
 
 @router.post("/reset-permissions-matrix")
-def reset_permissions_matrix(payload: MatrixResetPayload, db: Session = Depends(get_db)):
+def reset_permissions_matrix(
+    payload: MatrixResetPayload,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_superadmin)
+):
     """
     Restores default institutional permissions matrix baseline.
     """
@@ -373,7 +395,10 @@ def reset_permissions_matrix(payload: MatrixResetPayload, db: Session = Depends(
 # ==========================================
 
 @router.get("/faculty", response_model=List[schemas.FacultyResponse])
-def get_faculty_roster(db: Session = Depends(get_db)):
+def get_faculty_roster(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_admin)
+):
     """
     Returns all officially provisioned Faculty members.
     """
@@ -386,7 +411,7 @@ def get_faculty_roster(db: Session = Depends(get_db)):
 def provision_faculty_account(
     payload: schemas.FacultyCreateRequest,
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_superadmin)
 ):
     """
     Allows SuperAdmin to provision a new Faculty Advisor with verified credentials.
@@ -405,7 +430,8 @@ def provision_faculty_account(
             detail=f"An account with roll number '{clean_roll}' or email '{clean_email}' already exists."
         )
 
-    pwd = (payload.password or "GeoHub2026!").strip()
+    provided_pwd = (payload.password or "").strip()
+    pwd = provided_pwd or secrets.token_urlsafe(12)
     hashed_pwd = auth.get_password_hash(pwd)
 
     new_faculty = models.User(
@@ -463,7 +489,7 @@ def provision_faculty_account(
 def delete_faculty_account(
     faculty_id: str,
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_superadmin)
 ):
     """
     Deactivates or deletes a faculty member account. Unconditionally allowed for SuperAdmin.
@@ -512,7 +538,7 @@ def update_faculty_account(
     faculty_id: str,
     payload: schemas.FacultyUpdateRequest,
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_superadmin)
 ):
     """
     Allows SuperAdmin to modify and update all details of a Faculty Advisor account.
@@ -594,7 +620,10 @@ def update_faculty_account(
 # ==========================================
 
 @router.get("/users", response_model=List[schemas.UserResponse])
-def get_admin_users(db: Session = Depends(get_db)):
+def get_admin_users(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_admin)
+):
     """Returns all users across all roles."""
     return db.query(models.User).order_by(models.User.created_at.desc()).all()
 
@@ -602,7 +631,7 @@ def get_admin_users(db: Session = Depends(get_db)):
 def create_admin_user(
     payload: schemas.UserAdminCreateRequest,
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_superadmin)
 ):
     """Allows SuperAdmin to provision any user into any role."""
     clean_roll = payload.roll_no.strip().upper()
@@ -615,8 +644,8 @@ def create_admin_user(
         raise HTTPException(status_code=400, detail=f"User with roll number '{clean_roll}' or email '{clean_email}' already exists.")
 
     norm_role = auth.normalize_role(payload.role)
-    default_pwd = "GeoHub2026!" if norm_role in ("faculty", "super_admin", "coordinator") else "geohub"
-    pwd = (payload.password or default_pwd).strip()
+    provided_pwd = (payload.password or "").strip()
+    pwd = provided_pwd or secrets.token_urlsafe(12)
     hashed = auth.get_password_hash(pwd)
 
     assigned_team = (payload.team or ("Management" if norm_role == "faculty" else "General")).strip()
@@ -634,7 +663,8 @@ def create_admin_user(
         phone=payload.phone or "+91 94420 18820",
         team=assigned_team,
         team_role=payload.team_role or assigned_post,
-        is_volunteer=bool(payload.is_volunteer),
+        is_volunteer=True if (payload.is_volunteer is None and norm_role == "student") else bool(payload.is_volunteer),
+        must_change_password=not bool(provided_pwd),
         status="active"
     )
     db.add(new_user)
@@ -684,7 +714,7 @@ def update_admin_user(
     user_id: str,
     payload: schemas.UserAdminUpdateRequest,
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_superadmin)
 ):
     """Allows SuperAdmin to update any details of any user account."""
     user = auth.find_user_by_identifier(db, user_id)
@@ -756,7 +786,7 @@ def update_admin_user(
 def delete_admin_user(
     user_id: str,
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_superadmin)
 ):
     """Allows SuperAdmin or Faculty to delete any non-SuperAdmin user account."""
     user = auth.find_user_by_identifier(db, user_id)
@@ -800,15 +830,17 @@ def reset_admin_user_password(
     user_id: str,
     payload: Optional[Dict[str, str]] = Body(default={}),
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_superadmin)
 ):
     """Allows SuperAdmin to reset the password for any user account."""
     user = auth.find_user_by_identifier(db, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found.")
 
-    pwd = (payload.get("password") if payload else None) or "geohub"
-    user.hashed_password = auth.get_password_hash(pwd.strip())
+    provided_pwd = ((payload.get("password") if payload else None) or "").strip()
+    pwd = provided_pwd or secrets.token_urlsafe(12)
+    user.hashed_password = auth.get_password_hash(pwd)
+    user.must_change_password = True
     user.token_version = (user.token_version or 0) + 1
     user.updated_at = datetime.utcnow()
 
@@ -827,12 +859,17 @@ def reset_admin_user_password(
     db.add(audit)
     db.commit()
 
-    return {"status": "success", "message": f"Password reset for {user.name} to '{pwd}'."}
+    return {
+        "status": "success",
+        "message": f"Password reset for {user.name}. User must change password on next login.",
+        "temporary_password": pwd,
+        "must_change_password": True,
+    }
 
 @router.post("/purge-data")
 def purge_platform_data(
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_superadmin)
 ):
     """
     Purges all dummy and operational data across events, tasks, finance, logs,
@@ -867,7 +904,7 @@ class BroadcastAlertPayload(BaseModel):
 def execute_batch_user_action(
     payload: BatchActionPayload,
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_superadmin)
 ):
     """
     Executes bulk administration operations across multiple user accounts simultaneously.
@@ -909,10 +946,12 @@ def execute_batch_user_action(
             u.updated_at = datetime.utcnow()
             affected_count += 1
     elif action == "reset_password":
-        pwd = (payload.value or "geohub").strip()
+        pwd = (payload.value or "").strip() or secrets.token_urlsafe(12)
         hashed = auth.get_password_hash(pwd)
         for u in sanitized_users:
             u.hashed_password = hashed
+            u.must_change_password = True
+            u.token_version = (u.token_version or 0) + 1
             u.updated_at = datetime.utcnow()
             affected_count += 1
     elif action in ("force_logout", "logout"):
@@ -954,7 +993,10 @@ def execute_batch_user_action(
     }
 
 @router.get("/system/diagnostics")
-def get_system_diagnostics(db: Session = Depends(get_db)):
+def get_system_diagnostics(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_superadmin)
+):
     """
     Returns live table row counts, TiDB Cloud diagnostics, and recent audit logs.
     """
@@ -1010,7 +1052,7 @@ def get_system_status():
 def update_system_status(
     payload: SystemStatusPayload,
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_superadmin)
 ):
     """
     Updates platform backend active and database connectivity state.
@@ -1058,7 +1100,7 @@ def update_system_status(
 def broadcast_admin_alert(
     payload: BroadcastAlertPayload,
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_superadmin)
 ):
     """
     Broadcasts an urgent campus alert notification to all users.
@@ -1108,7 +1150,10 @@ class LogoutBatchPayload(BaseModel):
     user_ids: List[str]
 
 @router.get("/overview")
-def get_superadmin_overview(db: Session = Depends(get_db)):
+def get_superadmin_overview(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_admin)
+):
     """
     Returns platform overview metrics: faculty count, student count, total users,
     active online sessions (last 5 min), and module health.
@@ -1137,7 +1182,10 @@ def get_superadmin_overview(db: Session = Depends(get_db)):
     }
 
 @router.get("/role-modules")
-def get_role_modules(db: Session = Depends(get_db)):
+def get_role_modules(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_admin)
+):
     """
     Returns role-specific module overrides.
     """
@@ -1155,7 +1203,7 @@ def set_role_module(
     module: str,
     payload: RoleModuleTogglePayload,
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_superadmin)
 ):
     """
     Toggles a module specifically for a role.
@@ -1198,7 +1246,10 @@ def set_role_module(
     return {"status": "success", "role": norm_role, "module": module, "enabled": payload.enabled}
 
 @router.get("/sessions/online")
-def get_online_sessions(db: Session = Depends(get_db)):
+def get_online_sessions(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_superadmin)
+):
     """
     Returns users who were active within the last 5 minutes.
     Always ensures the active SuperAdmin session is present.
@@ -1242,7 +1293,11 @@ def get_online_sessions(db: Session = Depends(get_db)):
     return results
 
 @router.get("/users/{user_id}/detail")
-def get_user_detail(user_id: str, db: Session = Depends(get_db)):
+def get_user_detail(
+    user_id: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_superadmin)
+):
     """
     Returns extended user information including device telemetry and recent activity.
     """
@@ -1283,7 +1338,7 @@ def get_user_detail(user_id: str, db: Session = Depends(get_db)):
 def force_logout_user(
     user_id: str,
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_superadmin)
 ):
     """
     Forces logout on all devices by incrementing token_version.
@@ -1316,7 +1371,7 @@ def force_logout_user(
 def force_logout_batch(
     payload: LogoutBatchPayload,
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_superadmin)
 ):
     """
     Batch force logout for multiple users.
@@ -1346,7 +1401,10 @@ def force_logout_batch(
 # CUSTOM MEMBER MODULE CLEARANCES
 # ==========================================
 @router.get("/member-clearances")
-def get_all_member_clearances(db: Session = Depends(get_db)):
+def get_all_member_clearances(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_admin)
+):
     """Retrieve all custom member module clearances."""
     records = db.query(models.MemberCustomClearance).all()
     result = {}
@@ -1361,7 +1419,8 @@ def get_all_member_clearances(db: Session = Depends(get_db)):
 def set_member_clearance(
     user_id: str,
     payload: Dict[str, Any] = Body(...),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_superadmin)
 ):
     """Persist custom module clearance for an individual member."""
     modules_list = payload.get("allowed_modules", [])

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from database import get_db
 import models, schemas, auth
+from routers.sync_router import broadcast_sync_event
 
 router = APIRouter(prefix="/teams", tags=["Teams & Members"])
 
@@ -57,6 +58,11 @@ def submit_join_request(
     db.add(new_req)
     db.commit()
     db.refresh(new_req)
+    broadcast_sync_event("JOIN_REQUEST_CREATED", {
+        "id": new_req.id,
+        "team_id": new_req.team_id,
+        "user_id": new_req.user_id,
+    })
     return schemas.JoinRequestResponse.from_orm(new_req)
 
 @router.get("/{team_name}/requests", response_model=List[schemas.JoinRequestResponse])
@@ -126,6 +132,11 @@ def approve_join_request(
         target_name=req.user_name,
         details=f"Approved join request for {req.team_id} with role {body.team_role}"
     )
+    broadcast_sync_event("TEAM_MEMBER_UPDATED", {
+        "team_id": req.team_id,
+        "user_id": req.user_id,
+        "team_role": body.team_role,
+    })
 
     return {"success": True, "message": f"Approved {req.user_name} for {req.team_id}."}
 
@@ -139,6 +150,12 @@ def add_team_member(
     team = db.query(models.Team).filter((models.Team.id == team_id) | (models.Team.name == team_id)).first()
     if not team:
         raise HTTPException(status_code=404, detail="Team not found.")
+
+    if not auth.has_permission(current_user, "canManageMembers", context={"squad": team.name}):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Not authorized to add members to {team.name} squad."
+        )
 
     target_user = db.query(models.User).filter(models.User.id == body.user_id).first()
     if not target_user:
@@ -164,6 +181,11 @@ def add_team_member(
         target_name=team.name,
         details=f"Added {target_user.name} ({target_user.roll_no}) to team {team.name} as {body.team_role}"
     )
+    broadcast_sync_event("TEAM_MEMBER_UPDATED", {
+        "team_id": team.id,
+        "team_name": team.name,
+        "user_id": target_user.id,
+    })
 
     return {"success": True, "message": f"Added {target_user.name} to {team.name}."}
 

@@ -16,7 +16,8 @@ router = APIRouter(prefix="/documents", tags=["Documents"])
 def get_documents(
     team_id: Optional[str] = None,
     category: Optional[str] = None,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_active_user)
 ):
     """Retrieve all official chapter documents, reports, and MoM archives."""
     query = db.query(models.Document)
@@ -30,10 +31,10 @@ def get_documents(
 def create_document(
     payload: schemas.DocumentCreate,
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_any_permission(["canEditDocStudio", "canUploadGallery", "canCreateEditEvents"]))
 ):
     """Upload or record an official chapter document."""
-    uploader_name = current_user.name if current_user else "Documentation Lead"
+    uploader_name = current_user.name
 
     new_doc = models.Document(
         id=f"doc_{uuid.uuid4().hex[:12]}",
@@ -62,7 +63,8 @@ def create_document(
 @router.delete("/{doc_id}")
 def delete_document(
     doc_id: str,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_any_permission(["canEditDocStudio", "canUploadGallery", "canCreateEditEvents"]))
 ):
     """Delete an official document."""
     doc = db.query(models.Document).filter(models.Document.id == doc_id).first()

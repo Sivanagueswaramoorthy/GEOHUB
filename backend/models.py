@@ -30,6 +30,7 @@ class User(Base):
     last_platform = Column(String(32), default="Android")
     last_app_version = Column(String(32), default="1.6.26")
     token_version = Column(Integer, default=0, nullable=False)
+    must_change_password = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -66,7 +67,9 @@ class Event(Base):
     description = Column(Text, default="")
     budget = Column(Float, default=0.0)
     poster_url = Column(String(255), nullable=True)
-    status = Column(String(32), default="draft") # draft, submitted, approved, live, done, archived, cancelled
+    status = Column(String(32), default="draft") # draft, submitted, approved, live, completed, archived, cancelled
+    event_scope = Column(String(16), default="internal", nullable=False) # internal (entry only) | external (entry + exit)
+    return_reason = Column(Text, nullable=True)
     cancellation_reason = Column(Text, nullable=True)
     academic_year = Column(String(32), default="2025-26")
     volunteer_user_ids = Column(Text, default="[]") # JSON string of user IDs
@@ -116,6 +119,7 @@ class QrSession(Base):
     user_id = Column(String(64), nullable=False)
     token = Column(String(128), unique=True, index=True, nullable=False)
     expires_at = Column(DateTime, nullable=False)
+    phase = Column(String(16), default="entry", nullable=False) # entry | exit
     used = Column(Boolean, default=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
@@ -128,6 +132,9 @@ class Attendance(Base):
     user_name = Column(String(128), nullable=True)
     scanned_by = Column(String(64), nullable=False)
     check_in_time = Column(DateTime, default=datetime.utcnow)
+    entry_time = Column(DateTime, nullable=True)
+    exit_time = Column(DateTime, nullable=True)
+    exit_scanned_by = Column(String(64), nullable=True)
     method = Column(String(32), default="qr")
 
 class Document(Base):
@@ -162,13 +169,16 @@ class BudgetRequest(Base):
     __tablename__ = "budget_requests"
 
     id = Column(String(64), primary_key=True, default=generate_uuid)
+    event_id = Column(String(64), nullable=True)
     team_name = Column(String(64), nullable=False)
     requested_amount = Column(Float, nullable=False)
     current_allocation = Column(Float, default=0.0)
     reason = Column(Text, nullable=False)
     requested_by = Column(String(64), nullable=False)
+    checked_by = Column(String(64), nullable=True)
+    checked_at = Column(DateTime, nullable=True)
     reviewed_by = Column(String(64), nullable=True)
-    status = Column(String(32), default="pending") # pending, approved, rejected
+    status = Column(String(32), default="pending") # pending, checked, approved, rejected
     created_at = Column(DateTime, default=datetime.utcnow)
 
 class Notification(Base):
@@ -302,7 +312,9 @@ class SocialPost(Base):
     title = Column(String(255), nullable=False)
     content = Column(Text, nullable=False)
     platform = Column(String(32), default="all")  # instagram, linkedin, twitter, all
-    status = Column(String(32), default="draft")  # draft, scheduled, published
+    status = Column(String(32), default="draft")  # draft, pending_approval, approved, rejected, scheduled, published
+    reviewed_by = Column(String(64), nullable=True)
+    review_reason = Column(Text, nullable=True)
     author_id = Column(String(64), nullable=False)
     author_name = Column(String(128), nullable=False)
     scheduled_for = Column(String(64), nullable=True)

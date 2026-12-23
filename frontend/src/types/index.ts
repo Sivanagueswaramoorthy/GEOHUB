@@ -170,6 +170,7 @@ export interface EventModel {
   endDate: string; // ISO string
   status: EventStatus;
   cancellationReason?: string;
+  returnReason?: string;
   capacity: number;
   registeredUserIds: string[];
   volunteerIds: string[];
@@ -332,13 +333,16 @@ export interface StockItem {
 
 export interface BudgetChangeRequest {
   id: string;
+  eventId?: string;
   teamName: string;
   requestedAmount: number;
   currentAllocation: number;
   reason: string;
   requestedBy: string;
   requestedAt: string;
-  status: 'pending' | 'approved' | 'rejected';
+  checkedBy?: string;
+  checkedAt?: string;
+  status: 'pending' | 'checked' | 'approved' | 'rejected';
 }
 
 
@@ -539,7 +543,18 @@ export interface NotificationModel {
 // PROMOTION & SOCIAL MEDIA CAMPAIGNS
 // ------------------------------------------
 export type SocialPlatform = 'Instagram' | 'LinkedIn' | 'WhatsApp' | 'YouTube' | 'Other';
-export type SocialPostStatus = 'Draft' | 'Scheduled' | 'Posted' | 'Published' | 'draft' | 'scheduled' | 'posted' | 'published';
+export type SocialPostStatus =
+  | 'Draft'
+  | 'Scheduled'
+  | 'Posted'
+  | 'Published'
+  | 'draft'
+  | 'pending_approval'
+  | 'approved'
+  | 'rejected'
+  | 'scheduled'
+  | 'posted'
+  | 'published';
 
 export interface SocialPost {
   id: string;
@@ -555,6 +570,8 @@ export interface SocialPost {
   hashtags?: string[];
   authorName?: string;
   createdBy?: string;
+  reviewedBy?: string;
+  reviewReason?: string;
   mediaUrl?: string;
   likesCount?: number;
   reachCount?: number;

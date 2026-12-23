@@ -264,11 +264,18 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
     enrollScholarsBatch,
     removeMember,
     updateScholarProfile,
+    approvePendingUser,
+    rejectPendingUser,
     pendingSyncCount = 0,
     flushPendingUserSync,
     showToast,
     setCurrentUser,
   } = useApp();
+  const [directoryTab, setDirectoryTab] = useState<'all' | 'pending'>('all');
+  const pendingMembers = useMemo(
+    () => (users || []).filter((u) => !isSuperAdminAccount(u) && u.status === 'pending'),
+    [users]
+  );
   const [isSavingMember, setIsSavingMember] = useState(false);
   const [isFlushingSync, setIsFlushingSync] = useState(false);
   const [enrollError, setEnrollError] = useState<string | null>(null);
@@ -596,7 +603,6 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
     const assignedRole = resolved.role as any;
     const assignedSquad = newSquad || resolved.squad;
     const assignedPost = newPost.trim() || resolved.post;
-    const defaultPwd = assignedRole === 'faculty' ? 'GeoHub2026!' : 'geohub';
 
     setEnrollError(null);
     setIsSavingMember(true);
@@ -622,12 +628,15 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
       setNewSquad('No Squad');
 
       const syncNote = enrolled.queuedOffline ? ' (Saved ONLY on this device — server unreachable)' : '';
-      setNotice(`Enrolled ${enrolled.name} (${cleanRoll}) as ${assignedPost}. Login: ${cleanRoll} | Password: ${defaultPwd}${syncNote}`);
+      const pwdNote = enrolled.temporaryPassword
+        ? ` | Temp password: ${enrolled.temporaryPassword} (change on first login)`
+        : ' | One-time temporary password issued (change on first login)';
+      setNotice(`Enrolled ${enrolled.name} (${cleanRoll}) as ${assignedPost}. Login: ${cleanRoll}${pwdNote}${syncNote}`);
       if (showToast) {
         showToast(
           enrolled.queuedOffline
             ? `Saved ${enrolled.name} offline ONLY (server/ngrok unreachable). Start server & tap Sync Now so other phones can log in.`
-            : `✓ ${enrolled.name} enrolled in database as ${assignedPost}! Login: ${cleanRoll} | Password: ${defaultPwd}`
+            : `✓ ${enrolled.name} enrolled in database as ${assignedPost}! Login: ${cleanRoll}${pwdNote}`
         );
       }
       setTimeout(() => setNotice(null), 5000);
@@ -1191,6 +1200,100 @@ export const MemberDirectoryScreen: React.FC<MemberDirectoryScreenProps> = ({
         <div className="p-3 rounded-2xl bg-[#DAF1DE] border border-[#8EB69B] text-[#051F20] text-xs font-semibold flex items-center gap-2">
           <CheckCircle2 size={16} className="text-[#163832]" />
           <span>{notice}</span>
+        </div>
+      )}
+
+      {canAdd && (
+        <div
+          data-testid="member-directory-tabs"
+          className="flex items-center gap-2"
+        >
+          <button
+            type="button"
+            onClick={() => setDirectoryTab('all')}
+            className={`h-9 px-4 rounded-full text-xs font-bold transition-all cursor-pointer ${
+              directoryTab === 'all'
+                ? 'bg-[#163832] text-white shadow-xs'
+                : 'bg-white text-[#235347] border border-[#DAF1DE]'
+            }`}
+          >
+            All Members ({members.length})
+          </button>
+          <button
+            type="button"
+            data-testid="tab-pending-members"
+            onClick={() => setDirectoryTab('pending')}
+            className={`h-9 px-4 rounded-full text-xs font-bold transition-all cursor-pointer ${
+              directoryTab === 'pending'
+                ? 'bg-[#163832] text-white shadow-xs'
+                : 'bg-amber-50 text-amber-900 border border-amber-300'
+            }`}
+          >
+            Pending ({pendingMembers.length})
+          </button>
+        </div>
+      )}
+
+      {canAdd && directoryTab === 'pending' && (
+        <div
+          data-testid="pending-members-panel"
+          className="p-4 sm:p-6 bg-white rounded-3xl border border-amber-300 shadow-[0_4px_16px_rgba(5,31,32,0.04)] space-y-3"
+        >
+          <div className="flex items-center justify-between">
+            <h2 className="font-bold text-[#051F20] text-base">
+              Pending Member Approvals
+            </h2>
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-900">
+              {pendingMembers.length} Pending
+            </span>
+          </div>
+          {pendingMembers.length === 0 ? (
+            <p className="text-xs text-[#235347]">No pending registrations awaiting review.</p>
+          ) : (
+            <div className="space-y-2.5">
+              {pendingMembers.map((pm) => (
+                <div
+                  key={pm.uid}
+                  className="p-3.5 rounded-2xl bg-[#FFFBEB] border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-[#051F20] truncate">
+                      {pm.name}
+                    </div>
+                    <div className="text-xs text-[#235347] truncate">
+                      {pm.rollNo || pm.uid} • {pm.email}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      data-testid={`btn-approve-member-${pm.uid}`}
+                      onClick={() => {
+                        if (approvePendingUser) {
+                          void approvePendingUser(pm.uid);
+                        }
+                      }}
+                      className="h-9 px-3.5 rounded-xl bg-[#163832] text-white text-xs font-bold hover:bg-[#0B2B26] cursor-pointer"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      data-testid={`btn-reject-member-${pm.uid}`}
+                      onClick={() => {
+                        if (rejectPendingUser) {
+                          void rejectPendingUser(pm.uid);
+                        }
+                      }}
+                      className="h-9 px-3.5 rounded-xl bg-white border border-[#D9534F] text-[#D9534F] text-xs font-bold hover:bg-[#D9534F]/10 cursor-pointer"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

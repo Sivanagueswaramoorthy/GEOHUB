@@ -17,7 +17,10 @@ router = APIRouter(tags=["Campaigns & Social Media"])
 # CAMPAIGNS
 # ==========================================
 @router.get("/campaigns", response_model=List[schemas.CampaignPlanResponse])
-def get_campaigns(db: Session = Depends(get_db)):
+def get_campaigns(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_active_user)
+):
     """Retrieve all chapter campaigns."""
     items = db.query(models.CampaignPlan).order_by(models.CampaignPlan.created_at.desc()).all()
     # Parse checklist JSON if string
@@ -32,7 +35,8 @@ def get_campaigns(db: Session = Depends(get_db)):
 @router.post("/campaigns", response_model=schemas.CampaignPlanResponse)
 def create_campaign(
     payload: schemas.CampaignPlanCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_permission("canManageCampaigns"))
 ):
     """Create a new chapter campaign plan."""
     chk_str = json.dumps(payload.checklist or {})
@@ -59,7 +63,8 @@ def create_campaign(
 def update_campaign(
     camp_id: str,
     payload: schemas.CampaignPlanUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_permission("canManageCampaigns"))
 ):
     """Update a campaign plan or its task checklist."""
     camp = db.query(models.CampaignPlan).filter(models.CampaignPlan.id == camp_id).first()
@@ -93,7 +98,10 @@ def update_campaign(
 # SOCIAL POSTS
 # ==========================================
 @router.get("/posts", response_model=List[schemas.SocialPostResponse])
-def get_posts(db: Session = Depends(get_db)):
+def get_posts(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_active_user)
+):
     """Retrieve all social media campaign posts."""
     posts = db.query(models.SocialPost).order_by(models.SocialPost.created_at.desc()).all()
     for p in posts:
@@ -108,11 +116,11 @@ def get_posts(db: Session = Depends(get_db)):
 def create_post(
     payload: schemas.SocialPostCreate,
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_any_permission(["canManageCampaigns", "canSendNotifications"]))
 ):
     """Create a social post."""
-    author_id = current_user.id if current_user else "u_super_admin_sa01"
-    author_name = current_user.name if current_user else "Promotion Lead"
+    author_id = current_user.id
+    author_name = current_user.name
 
     tags_str = json.dumps(payload.tags or [])
     new_post = models.SocialPost(
@@ -140,7 +148,8 @@ def create_post(
 def update_post(
     post_id: str,
     payload: schemas.SocialPostUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_any_permission(["canManageCampaigns", "canSendNotifications"]))
 ):
     """Update a social post status or content."""
     post = db.query(models.SocialPost).filter(models.SocialPost.id == post_id).first()
@@ -154,7 +163,18 @@ def update_post(
     if payload.platform is not None:
         post.platform = payload.platform
     if payload.status is not None:
-        post.status = payload.status
+        next_status = payload.status.lower().strip()
+        if next_status == "published" and (post.status or "").lower() != "approved":
+            raise HTTPException(
+                status_code=400,
+                detail="Workflow Rule: Posters/posts must be approved by the Management Lead before publishing."
+            )
+        if next_status == "approved":
+            raise HTTPException(
+                status_code=400,
+                detail="Use POST /api/posts/{id}/approve to approve posters."
+            )
+        post.status = next_status
     if payload.scheduled_for is not None:
         post.scheduled_for = payload.scheduled_for
     if payload.published_at is not None:
@@ -170,10 +190,101 @@ def update_post(
     broadcast_sync_event("POST_UPDATED", {"id": post.id, "title": post.title})
     return post
 
+@router.post("/posts/{post_id}/submit", response_model=schemas.SocialPostResponse)
+def submit_post_for_approval(
+    post_id: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_permission("canManageCampaigns"))
+):
+    """Promotion submits a draft/rejected poster/post for Management Lead approval."""
+    post = db.query(models.SocialPost).filter(models.SocialPost.id == post_id).first()
+    if not post:
+        raise HTTPException(status_code=404, detail="Post not found")
+    if (post.status or "").lower() not in ("draft", "rejected"):
+        raise HTTPException(status_code=400, detail=f"Cannot submit post from status '{post.status}'.")
+    post.status = "pending_approval"
+    post.review_reason = None
+    db.commit()
+    db.refresh(post)
+    broadcast_sync_event("POST_UPDATED", {"id": post.id, "title": post.title, "status": post.status})
+    return post
+
+
+@router.post("/posts/{post_id}/approve", response_model=schemas.SocialPostResponse)
+def approve_post(
+    post_id: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_permission("canApprovePosters"))
+):
+    """Management Lead approves a submitted poster/post (explicitly blocked for super_admin and self-approval)."""
+    post = db.query(models.SocialPost).filter(models.SocialPost.id == post_id).first()
+    if not post:
+        raise HTTPException(status_code=404, detail="Post not found")
+    if (post.status or "").lower() != "pending_approval":
+        raise HTTPException(status_code=400, detail="Only posts in 'pending_approval' can be approved.")
+    if post.author_id == current_user.id:
+        raise HTTPException(status_code=400, detail="Protection Rule: Cannot approve your own poster/post.")
+    post.status = "approved"
+    post.reviewed_by = current_user.id
+    post.review_reason = None
+    db.commit()
+    db.refresh(post)
+    auth.log_audit(
+        db=db,
+        actor=current_user,
+        action="poster_approved",
+        target_type="post",
+        target_id=post.id,
+        target_name=post.title,
+        before_state="pending_approval",
+        after_state="approved",
+        details=f"Approved poster/post '{post.title}' for publishing",
+    )
+    broadcast_sync_event("POST_UPDATED", {"id": post.id, "title": post.title, "status": post.status})
+    return post
+
+
+@router.post("/posts/{post_id}/reject", response_model=schemas.SocialPostResponse)
+def reject_post(
+    post_id: str,
+    payload: schemas.PostReviewRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_permission("canApprovePosters"))
+):
+    """Management Lead rejects a submitted poster/post with a mandatory reason."""
+    reason = (payload.reason or "").strip()
+    if not reason:
+        raise HTTPException(status_code=400, detail="A mandatory non-empty reason is required to reject a poster/post.")
+    post = db.query(models.SocialPost).filter(models.SocialPost.id == post_id).first()
+    if not post:
+        raise HTTPException(status_code=404, detail="Post not found")
+    if (post.status or "").lower() != "pending_approval":
+        raise HTTPException(status_code=400, detail="Only posts in 'pending_approval' can be rejected.")
+    post.status = "rejected"
+    post.reviewed_by = current_user.id
+    post.review_reason = reason
+    db.commit()
+    db.refresh(post)
+    auth.log_audit(
+        db=db,
+        actor=current_user,
+        action="poster_rejected",
+        target_type="post",
+        target_id=post.id,
+        target_name=post.title,
+        before_state="pending_approval",
+        after_state="rejected",
+        details=f"Rejected poster/post '{post.title}'. Reason: {reason}",
+    )
+    broadcast_sync_event("POST_UPDATED", {"id": post.id, "title": post.title, "status": post.status})
+    return post
+
+
 @router.delete("/posts/{post_id}")
 def delete_post(
     post_id: str,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_any_permission(["canManageCampaigns", "canSendNotifications"]))
 ):
     """Delete a social post."""
     post = db.query(models.SocialPost).filter(models.SocialPost.id == post_id).first()
@@ -187,7 +298,10 @@ def delete_post(
 # DAILY NEWS BULLETIN
 # ==========================================
 @router.get("/daily-news", response_model=List[schemas.DailyNewsItemResponse])
-def get_daily_news(db: Session = Depends(get_db)):
+def get_daily_news(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_active_user)
+):
     """Retrieve all daily news items."""
     items = db.query(models.DailyNewsItem).order_by(models.DailyNewsItem.created_at.desc()).all()
     for item in items:
@@ -201,7 +315,8 @@ def get_daily_news(db: Session = Depends(get_db)):
 @router.post("/daily-news", response_model=schemas.DailyNewsItemResponse)
 def create_daily_news(
     payload: schemas.DailyNewsItemCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_any_permission(["canManageCampaigns", "canSendNotifications"]))
 ):
     """Publish a daily news bulletin or campus notice."""
     tags_str = json.dumps(payload.tags or [])
@@ -227,7 +342,8 @@ def create_daily_news(
 def update_daily_news(
     news_id: str,
     payload: schemas.DailyNewsItemUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_any_permission(["canManageCampaigns", "canSendNotifications"]))
 ):
     """Update a daily news bulletin."""
     item = db.query(models.DailyNewsItem).filter(models.DailyNewsItem.id == news_id).first()
@@ -256,7 +372,8 @@ def update_daily_news(
 @router.delete("/daily-news/{news_id}")
 def delete_daily_news(
     news_id: str,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_any_permission(["canManageCampaigns", "canSendNotifications"]))
 ):
     """Delete a daily news bulletin."""
     item = db.query(models.DailyNewsItem).filter(models.DailyNewsItem.id == news_id).first()

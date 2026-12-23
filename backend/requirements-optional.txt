@@ -1,0 +1,5 @@
+# Optional integrations (not required for core Render/FastAPI server startup)
+# Required only for Firebase Cloud Messaging push broadcasts in backend/notifications/fcm_service.py
+firebase-admin>=6.5.0
+# Required only for local tunneling script backend/start_ngrok.py
+pyngrok>=7.1.0

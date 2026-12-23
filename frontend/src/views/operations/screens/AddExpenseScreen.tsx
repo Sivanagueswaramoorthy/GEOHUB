@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import { AnimatedNumber, PillButton } from '../../../components/shared';
 import { useApp } from '../../../context/AppContext';
-import { apiClient } from '../../../api/client';
 
 export interface ExpenseItem {
   id: string;
@@ -59,18 +58,6 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
     if (!amount || !description.trim()) return;
 
     const parsedAmount = parseFloat(amount);
-    const newExpense: ExpenseItem = {
-      id: `exp-${Date.now()}`,
-      event,
-      amount: parsedAmount,
-      category,
-      description: description.trim(),
-      actor: currentUser?.name || 'Treasurer',
-      time: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-      billProof,
-    };
-
-    setExpenses((prev) => [newExpense, ...prev]);
     onLogAudit(event, `Recorded expense ₹${parsedAmount.toLocaleString()} for ${description}`);
 
     addExpenseItem({
@@ -81,21 +68,12 @@ export const AddExpenseScreen: React.FC<AddExpenseScreenProps> = ({
       buyingDate: new Date().toISOString(),
       receiptUrl: billProof,
       vendorName: 'Campus Vendor',
-      approvedBy: 'Dr. Sarah Jenkins (Faculty Advisor)',
+      approvedBy: 'Coordinator',
     });
 
     if (showToast) {
       showToast(`✓ Recorded expense of ₹${parsedAmount.toLocaleString('en-IN')}!`);
     }
-
-    // Persist expense directly to TiDB Cloud
-    apiClient.createExpense({
-      title: description.trim(),
-      category,
-      amount: parsedAmount,
-      event_title: event,
-      receipt_url: billProof,
-    }).catch(() => {});
 
     setAmount('');
     setDescription('');

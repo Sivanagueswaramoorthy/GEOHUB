@@ -100,7 +100,10 @@ def register_device(payload: DeviceRegisterPayload, db: Session = Depends(get_db
     }
 
 @router.get("/devices")
-def get_devices_telemetry(db: Session = Depends(get_db)):
+def get_devices_telemetry(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.require_superadmin)
+):
     """
     Returns full device registry and adoption audit report for administrators.
     Computes total devices, up-to-date count, outdated count, and compliance percentage.
@@ -140,7 +143,7 @@ def get_devices_telemetry(db: Session = Depends(get_db)):
 @router.post("/broadcast-update")
 def broadcast_update(
     payload: BroadcastUpdatePayload,
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.require_superadmin)
 ):
     """
     Dispatches a high-priority Over-The-Air (OTA) update broadcast

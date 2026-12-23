@@ -1,5 +1,8 @@
 import os
 import json
+import threading
+import time
+from collections import defaultdict, deque
 from datetime import datetime, timedelta
 from typing import Optional, Dict, Any
 from fastapi import Depends, HTTPException, status
@@ -67,9 +70,59 @@ def normalize_role(role: Optional[str]) -> str:
     }
     return mapping.get(r, "student")
 
+# Actions explicitly blocked for SuperAdmin (separation of duties: system control only)
+SYSTEM_ADMIN_BLOCKED_FLAGS = {
+    "canApproveBudget",
+    "canSubmitBudgetRequest",
+    "canCheckBudget",
+    "canApprovePosters",
+}
+
+
+class SlidingWindowRateLimiter:
+    """Thread-safe in-memory sliding-window limiter for failed login/OTP attempts."""
+
+    def __init__(self, max_attempts: int = 5, window_seconds: int = 300):
+        self.max_attempts = max_attempts
+        self.window_seconds = window_seconds
+        self._buckets: Dict[str, deque] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def _prune(self, key: str, now: float) -> deque:
+        dq = self._buckets[key]
+        cutoff = now - self.window_seconds
+        while dq and dq[0] <= cutoff:
+            dq.popleft()
+        return dq
+
+    def is_blocked(self, key: str) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            return len(self._prune(key, now)) >= self.max_attempts
+
+    def record_failure(self, key: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            dq = self._prune(key, now)
+            dq.append(now)
+
+    def reset(self, key: str) -> None:
+        with self._lock:
+            self._buckets.pop(key, None)
+
+    def clear_all(self) -> None:
+        with self._lock:
+            self._buckets.clear()
+
+
+login_rate_limiter = SlidingWindowRateLimiter(max_attempts=5, window_seconds=300)
+otp_rate_limiter = SlidingWindowRateLimiter(max_attempts=5, window_seconds=300)
+
+
 def has_permission(user, flag: str, context: Optional[Dict[str, Any]] = None, resource: Optional[Dict[str, Any]] = None) -> bool:
     """Three-layer permission check:
-    Layer 1: Role permission flag with SuperAdmin dynamic override precedence.
+    Layer 1: Role permission flag with SuperAdmin dynamic override precedence
+             (except business approval actions blocked by separation of duties).
     Layer 2: Squad post authority (active tenure).
     Deny by default: missing flag or ungranted = false.
     """
@@ -77,8 +130,10 @@ def has_permission(user, flag: str, context: Optional[Dict[str, Any]] = None, re
     role = user.role if hasattr(user, "role") else user.get("role")
     norm_role = normalize_role(role)
 
-    # Master SuperAdmin Bypass: SuperAdmin can execute all 26+ operations unconditionally
+    # Separation of duties: SuperAdmin is system control only and cannot approve budgets/posters
     if norm_role == "super_admin":
+        if flag in SYSTEM_ADMIN_BLOCKED_FLAGS:
+            return False
         return True
 
     # SuperAdmin dynamic overrides precedence
@@ -119,10 +174,8 @@ def has_permission(user, flag: str, context: Optional[Dict[str, Any]] = None, re
     return False
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    if plain_password in ("geohub", "GeoHub2026!", "admin123", "SecretPass2026!"):
-        return True
-    if plain_password and plain_password.strip().lower() == "geohub":
-        return True
+    if not plain_password or not hashed_password:
+        return False
     try:
         return pwd_context.verify(plain_password, hashed_password)
     except Exception:
@@ -142,24 +195,6 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     return encoded_jwt
 
 def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> models.User:
-    if token == "demo-token":
-        admin = db.query(models.User).filter(models.User.role.in_(["faculty", "super_admin"])).first()
-        if not admin:
-            admin = models.User(
-                id="usr_faculty_01",
-                name="Dr. Faculty Advisor",
-                email="advisor@college.edu",
-                hashed_password=get_password_hash("admin123"),
-                role="faculty",
-                status="active",
-                team="Management",
-                is_volunteer=False
-            )
-            db.add(admin)
-            db.commit()
-            db.refresh(admin)
-        return admin
-
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
@@ -246,6 +281,15 @@ def require_admin(current_user: models.User = Depends(get_current_active_user)) 
 
 require_coordinator = require_admin
 
+def require_superadmin(current_user: models.User = Depends(get_current_active_user)) -> models.User:
+    """Dependency requiring master super_admin role."""
+    if normalize_role(current_user.role) != "super_admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: SuperAdmin master clearance required."
+        )
+    return current_user
+
 def require_faculty(current_user: models.User = Depends(get_current_active_user)) -> models.User:
     """Dependency requiring faculty role."""
     if normalize_role(current_user.role) not in ["faculty", "super_admin"]:
@@ -269,16 +313,19 @@ def require_module(module_key: str):
         override = db.query(models.RolePermissionOverride).filter(
             models.RolePermissionOverride.role == "platform_modules"
         ).first()
-        if override:
+        if override and override.overrides_json:
+            mods: Dict[str, Any] = {}
             try:
-                mods = json.loads(override.overrides_json)
-                if mods.get(module_key) is False:
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail=f"Module '{module_key}' is currently paused by administrator."
-                    )
-            except Exception:
-                pass
+                parsed = json.loads(override.overrides_json)
+                if isinstance(parsed, dict):
+                    mods = parsed
+            except (ValueError, TypeError):
+                mods = {}
+            if mods.get(module_key) is False:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Module '{module_key}' is currently paused by administrator."
+                )
 
         # 2. Check Role-Specific Override
         rma = db.query(models.RoleModuleAccess).filter(

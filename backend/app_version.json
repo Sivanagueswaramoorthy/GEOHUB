@@ -1,12 +1,12 @@
 {
-  "version": "1.6.84",
-  "version_code": 103,
+  "version": "1.6.85",
+  "version_code": 104,
   "apk_filename": "geohub-app.apk",
-  "release_notes": "Pending offline sync banner & one-tap Sync Now to Cloud, ngrok offline HTML tunnel detection, and Render/custom 24/7 cloud URL support",
+  "release_notes": "Security hardening, QR-primary entry/exit attendance, Treasurer-checked budget approval, Management poster review, pending member approvals, SHA-256 verified OTA updates, and unified Operations Hub",
   "download_url": "https://raw.githubusercontent.com/Sivanagueswaramoorthy/GEOHUB/master/geohub-app.apk",
   "min_supported_version": "1.0.0",
-  "released_at": "2026-12-12",
-  "file_size_bytes": 11010766,
-  "file_size_mb": "10.50 MB",
-  "sha256": "A07CD3D0255B131A4782822FB0C9D5B8FEB78F9494889A489C49688690ED413F"
+  "released_at": "2026-12-23",
+  "file_size_bytes": 11016538,
+  "file_size_mb": "10.51 MB",
+  "sha256": "0273541246DDF5EE6E9507E58AEA44C5E3E39EBEEEA88CC3D0A090516A550F3E"
 }

@@ -874,14 +874,13 @@ export function useSuperAdminState() {
           await apiClient.executeAdminBatchAction({
             user_ids: ids,
             action: 'reset_password',
-            value: 'geohub',
           });
         } catch (err: any) {
           showToast(err?.message || 'Failed to reset passwords in TiDB');
           return;
         }
       }
-      showToast(`Reset password to default 'geohub' for ${ids.length} scholars`);
+      showToast(`Reset password (temporary, must change on login) for ${ids.length} scholars`);
       clearSelectedStudents();
     },
     [selectedStudentIds, showToast, clearSelectedStudents]
@@ -1022,7 +1021,6 @@ export function useSuperAdminState() {
             department: data.department?.trim() || 'Geoinformatics Engineering',
             post: data.designation?.trim() || 'Faculty Advisor',
             phone: data.phone?.trim() || '+91 94420 18820',
-            password: 'GeoHub2026!',
           });
           showToast(`Provisioned faculty advisor ${res.name} (${res.roll_no}) in TiDB`);
           await refreshSuperAdminData();
@@ -1084,7 +1082,6 @@ export function useSuperAdminState() {
             role: data.role || 'student',
             post: (data as any).post || (data as any).team_role || 'Student Member',
             team_role: (data as any).team_role || (data as any).post || 'Member',
-            password: 'geohub',
           });
           showToast(`Onboarded scholar ${res.name} (${res.roll_no}) in TiDB`);
           await refreshSuperAdminData();
@@ -1109,8 +1106,10 @@ export function useSuperAdminState() {
   const resetFacultyPassword = useCallback(
     async (id: string) => {
       try {
-        await apiClient.resetAdminUserPassword(id, 'GeoHub2026!');
-        showToast('Reset faculty portal password to GeoHub2026!');
+        const res: any = await apiClient.resetAdminUserPassword(id);
+        showToast(res?.temporary_password
+          ? `Reset faculty password. Temp password (share securely): ${res.temporary_password}`
+          : 'Reset faculty password. User must change password on next login.');
       } catch (err: any) {
         showToast(err?.message || 'Failed to reset faculty password in TiDB');
       }
@@ -1121,8 +1120,10 @@ export function useSuperAdminState() {
   const resetStudentPassword = useCallback(
     async (id: string) => {
       try {
-        await apiClient.resetAdminUserPassword(id, 'geohub');
-        showToast('Reset scholar password to default (geohub)');
+        const res: any = await apiClient.resetAdminUserPassword(id);
+        showToast(res?.temporary_password
+          ? `Reset scholar password. Temp password (share securely): ${res.temporary_password}`
+          : 'Reset scholar password. User must change password on next login.');
       } catch (err: any) {
         showToast(err?.message || 'Failed to reset scholar password in TiDB');
       }

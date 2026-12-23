@@ -42,7 +42,9 @@
     "canAccessCommunity",
     "canAccessGallery",
     "canUploadGallery",
-    "canOverrideAttendance"
+    "canOverrideAttendance",
+    "canCheckBudget",
+    "canApprovePosters"
   ],
   "matrix": {
     "super_admin": {
@@ -50,8 +52,8 @@
       "canApproveEvents": true,
       "canArchiveEvents": true,
       "canCancelEvents": true,
-      "canApproveBudget": true,
-      "canSubmitBudgetRequest": true,
+      "canApproveBudget": false,
+      "canSubmitBudgetRequest": false,
       "canManageExpenses": true,
       "canAccessFinance": true,
       "canEditBudget": true,
@@ -77,14 +79,16 @@
       "canAccessCommunity": true,
       "canAccessGallery": true,
       "canUploadGallery": true,
-      "canOverrideAttendance": true
+      "canOverrideAttendance": true,
+      "canCheckBudget": false,
+      "canApprovePosters": false
     },
     "faculty": {
       "canCreateEditEvents": true,
       "canApproveEvents": true,
       "canArchiveEvents": true,
       "canCancelEvents": true,
-      "canApproveBudget": true,
+      "canApproveBudget": false,
       "canSubmitBudgetRequest": false,
       "canManageExpenses": false,
       "canAccessFinance": true,
@@ -111,7 +115,9 @@
       "canAccessCommunity": true,
       "canAccessGallery": true,
       "canUploadGallery": true,
-      "canOverrideAttendance": true
+      "canOverrideAttendance": true,
+      "canCheckBudget": false,
+      "canApprovePosters": false
     },
     "coordinator": {
       "canCreateEditEvents": true,
@@ -145,7 +151,9 @@
       "canAccessCommunity": true,
       "canAccessGallery": true,
       "canUploadGallery": true,
-      "canOverrideAttendance": true
+      "canOverrideAttendance": true,
+      "canCheckBudget": false,
+      "canApprovePosters": false
     },
     "management": {
       "canCreateEditEvents": false,
@@ -179,7 +187,9 @@
       "canAccessCommunity": true,
       "canAccessGallery": true,
       "canUploadGallery": true,
-      "canOverrideAttendance": true
+      "canOverrideAttendance": true,
+      "canCheckBudget": false,
+      "canApprovePosters": true
     },
     "documentation": {
       "canCreateEditEvents": false,
@@ -213,7 +223,9 @@
       "canAccessCommunity": true,
       "canAccessGallery": true,
       "canUploadGallery": true,
-      "canOverrideAttendance": false
+      "canOverrideAttendance": false,
+      "canCheckBudget": false,
+      "canApprovePosters": false
     },
     "treasurer": {
       "canCreateEditEvents": false,
@@ -247,7 +259,9 @@
       "canAccessCommunity": true,
       "canAccessGallery": true,
       "canUploadGallery": false,
-      "canOverrideAttendance": false
+      "canOverrideAttendance": false,
+      "canCheckBudget": true,
+      "canApprovePosters": false
     },
     "promotion": {
       "canCreateEditEvents": false,
@@ -281,7 +295,9 @@
       "canAccessCommunity": true,
       "canAccessGallery": true,
       "canUploadGallery": true,
-      "canOverrideAttendance": false
+      "canOverrideAttendance": false,
+      "canCheckBudget": false,
+      "canApprovePosters": false
     },
     "volunteer": {
       "canCreateEditEvents": false,
@@ -315,7 +331,9 @@
       "canAccessCommunity": true,
       "canAccessGallery": true,
       "canUploadGallery": false,
-      "canOverrideAttendance": false
+      "canOverrideAttendance": false,
+      "canCheckBudget": false,
+      "canApprovePosters": false
     },
     "student": {
       "canCreateEditEvents": false,
@@ -349,7 +367,9 @@
       "canAccessCommunity": true,
       "canAccessGallery": true,
       "canUploadGallery": false,
-      "canOverrideAttendance": false
+      "canOverrideAttendance": false,
+      "canCheckBudget": false,
+      "canApprovePosters": false
     }
   },
   "metadata": {

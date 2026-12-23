@@ -1,6 +1,7 @@
+import secrets
 import uuid
 from typing import List, Optional
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 from datetime import datetime
 from config import settings
@@ -51,7 +52,8 @@ def register(user_in: schemas.UserRegister, db: Session = Depends(get_db)):
         hashed_password=auth.get_password_hash(user_in.password),
         role=initial_role,
         status=initial_status,
-        is_volunteer=False,
+        is_volunteer=True,
+        must_change_password=False,
     )
     db.add(new_user)
     db.flush()
@@ -77,20 +79,27 @@ def register(user_in: schemas.UserRegister, db: Session = Depends(get_db)):
     )
 
 @router.post("/login", response_model=schemas.TokenResponse)
-def login(login_data: schemas.UserLogin, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+def login(login_data: schemas.UserLogin, request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     ident = (login_data.identifier or login_data.roll_no or login_data.email or "").strip()
     if not ident:
         raise HTTPException(status_code=400, detail="Please provide a valid Roll Number or Email.")
 
     ident_upper = ident.upper()
     ident_lower = ident.lower()
+    client_ip = request.client.host if request.client else "unknown"
+    rate_key = f"login:{client_ip}:{ident_lower}"
+    if auth.login_rate_limiter.is_blocked(rate_key):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed login attempts. Please wait 5 minutes and try again."
+        )
 
     # 1. Exact match on roll_no or email
     user = db.query(models.User).filter(
         (models.User.email == ident_lower) | (models.User.roll_no == ident_upper)
     ).first()
 
-    # 2. Canonical SuperAdmin alias match (SA01, SA101, superadmin, sa01, sa101)
+    # 2. Canonical SuperAdmin alias lookup (never auto-creates accounts at login)
     if not user:
         sa_aliases = {"super_admin", "superadmin", "sa01", "sa101", "sa-01", "sa-101", "super"}
         if ident_lower in sa_aliases:
@@ -98,30 +107,14 @@ def login(login_data: schemas.UserLogin, background_tasks: BackgroundTasks, db: 
                 (models.User.roll_no == "SA01") | (models.User.roll_no == "SA101") | (models.User.role == "super_admin")
             ).first()
 
-    # 3. Fail-safe SuperAdmin self-healing: if SA01/SA101 is missing from database, provision it
-    if not user and ident_upper in ["SA01", "SA101", "SUPERADMIN"]:
-        user = models.User(
-            id="u_super_admin_sa01",
-            roll_no="SA01",
-            name="System SuperAdmin",
-            email="superadmin@college.edu",
-            role="super_admin",
-            post="System Administrator",
-            department="Platform Governance & IT",
-            hashed_password=auth.get_password_hash("GeoHub2026!"),
-            is_volunteer=0,
-            status="active",
-            created_at=datetime.utcnow()
-        )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-
     if not user or not auth.verify_password(login_data.password, user.hashed_password):
+        auth.login_rate_limiter.record_failure(rate_key)
         raise HTTPException(
             status_code=400,
             detail="Incorrect credentials. Please verify your roll number/email and password."
         )
+
+    auth.login_rate_limiter.reset(rate_key)
 
     if user.status == "disabled":
         raise HTTPException(status_code=403, detail="Your account has been disabled by an administrator.")
@@ -154,8 +147,10 @@ def change_password(
             detail="New password must be different from your current password."
         )
 
-    # Update hash in TiDB / MySQL
+    # Update hash, clear forced password reset flag, and revoke older sessions
     current_user.hashed_password = auth.get_password_hash(data.new_password)
+    current_user.must_change_password = False
+    current_user.token_version = (current_user.token_version or 0) + 1
     current_user.updated_at = datetime.utcnow()
     db.commit()
 
@@ -235,6 +230,8 @@ def set_user_role(
         target_user.team = "General" if clean_team.lower() in ("no squad", "member", "") else clean_team
     if req.is_volunteer is not None:
         target_user.is_volunteer = req.is_volunteer
+    # Every role change revokes prior sessions immediately
+    target_user.token_version = (target_user.token_version or 0) + 1
     target_user.updated_at = datetime.utcnow()
 
     auth.sync_user_team_membership(db, target_user, target_user.team)
@@ -306,6 +303,8 @@ def assign_team_admin(
     target_user.team = req.team
     target_user.tenure_end = req.tenure_end
     target_user.status = "active"
+    target_user.token_version = (target_user.token_version or 0) + 1
+    target_user.updated_at = datetime.utcnow()
 
     db.commit()
 
@@ -326,9 +325,9 @@ def assign_team_admin(
 @router.get("/users", response_model=List[schemas.UserResponse])
 def get_all_users(
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(auth.get_optional_user)
+    current_user: models.User = Depends(auth.get_current_active_user)
 ):
-    """Retrieve full official roster of chapter scholars, faculty, and leads from TiDB database."""
+    """Retrieve full official roster of chapter scholars, faculty, and leads."""
     users = db.query(models.User).order_by(models.User.name.asc()).all()
     return [schemas.UserResponse.from_orm(u) for u in users]
 
@@ -336,13 +335,12 @@ def get_all_users(
 def enroll_user(
     req: schemas.UserEnrollRequest,
     db: Session = Depends(get_db),
-    actor: Optional[models.User] = Depends(auth.get_optional_user)
+    actor: models.User = Depends(auth.require_any_permission(["canManageMembers", "canAssignPosts"]))
 ):
-    """Enroll a new scholar or faculty member into the chapter directory with immediate TiDB persistence."""
-    if actor:
-        actor_role = auth.normalize_role(actor.role)
-        if actor_role not in ["super_admin", "faculty", "coordinator"] and not auth.has_permission(actor, "canManageMembers"):
-            raise HTTPException(status_code=403, detail="Permission denied: Only SuperAdmin, Faculty, or Coordinator can enroll members.")
+    """Enroll a new scholar or faculty member into the chapter directory."""
+    actor_role = auth.normalize_role(actor.role)
+    if actor_role not in ["super_admin", "faculty", "coordinator"] and not auth.has_permission(actor, "canManageMembers"):
+        raise HTTPException(status_code=403, detail="Permission denied: Only SuperAdmin, Faculty, or Coordinator can enroll members.")
 
     clean_roll = req.roll_no.strip().upper()
     clean_email = req.email.strip().lower() if req.email and req.email.strip() else f"{clean_roll.lower()}@geohub.edu"
@@ -357,13 +355,14 @@ def enroll_user(
     if target_role == "super_admin" and (not actor or auth.normalize_role(actor.role) != "super_admin"):
         target_role = "student"
 
-    default_pwd = (req.password or ("GeoHub2026!" if target_role == "faculty" else "geohub")).strip()
+    provided_pwd = (req.password or "").strip()
+    temp_pwd = provided_pwd or secrets.token_urlsafe(10)
     new_user = models.User(
         id=f"u_{uuid.uuid4().hex[:12]}",
         roll_no=clean_roll,
         name=req.name.strip(),
         email=clean_email,
-        hashed_password=auth.get_password_hash(default_pwd),
+        hashed_password=auth.get_password_hash(temp_pwd),
         role=target_role,
         post=req.post or ("Faculty Advisor" if target_role == "faculty" else "Student Member"),
         department=req.department or "Geoinformatics Engineering",
@@ -371,7 +370,8 @@ def enroll_user(
         phone=req.phone,
         team=req.team or ("Management" if target_role == "faculty" else "General"),
         team_role=req.team_role or ("Faculty Advisor" if target_role == "faculty" else "Member"),
-        is_volunteer=bool(req.is_volunteer) if target_role != "faculty" else False,
+        is_volunteer=True if (req.is_volunteer is None and target_role != "faculty") else (bool(req.is_volunteer) if target_role != "faculty" else False),
+        must_change_password=not bool(provided_pwd),
         status="active"
     )
     db.add(new_user)
@@ -418,18 +418,18 @@ def enroll_user(
 def enroll_users_batch(
     payload: schemas.UserBatchEnrollRequest,
     db: Session = Depends(get_db),
-    actor: Optional[models.User] = Depends(auth.get_optional_user)
+    actor: models.User = Depends(auth.require_any_permission(["canManageMembers", "canAssignPosts"]))
 ):
     """Bulk-enroll multiple students/members in a single atomic transaction (hashes shared passwords once)."""
-    if actor:
-        actor_role = auth.normalize_role(actor.role)
-        if actor_role not in ["super_admin", "faculty", "coordinator"] and not auth.has_permission(actor, "canManageMembers"):
-            raise HTTPException(status_code=403, detail="Permission denied: Only SuperAdmin, Faculty, or Coordinator can bulk enroll members.")
+    actor_role = auth.normalize_role(actor.role)
+    if actor_role not in ["super_admin", "faculty", "coordinator"] and not auth.has_permission(actor, "canManageMembers"):
+        raise HTTPException(status_code=403, detail="Permission denied: Only SuperAdmin, Faculty, or Coordinator can bulk enroll members.")
 
     if not payload.users:
         return schemas.UserBatchEnrollResponse(created=[], skipped_roll_nos=[])
 
     hash_cache = {}
+    temp_passwords = {}
     created_models: List[models.User] = []
     skipped_rolls: List[str] = []
 
@@ -455,7 +455,14 @@ def enroll_users_batch(
         target_role = auth.normalize_role(item.role or "student")
         if target_role == "super_admin":
             target_role = "student"
-        pwd = (item.password or ("GeoHub2026!" if target_role == "faculty" else "geohub")).strip()
+        provided_pwd = (item.password or "").strip()
+        if provided_pwd:
+            pwd = provided_pwd
+            must_change = False
+        else:
+            pwd = secrets.token_urlsafe(10)
+            must_change = True
+            temp_passwords[clean_roll] = pwd
         if pwd not in hash_cache:
             hash_cache[pwd] = auth.get_password_hash(pwd)
 
@@ -472,7 +479,8 @@ def enroll_users_batch(
             phone=item.phone,
             team=item.team or "General",
             team_role=item.team_role or "Member",
-            is_volunteer=bool(item.is_volunteer),
+            is_volunteer=True if item.is_volunteer is None else bool(item.is_volunteer),
+            must_change_password=must_change,
             status="active",
         )
         db.add(user_obj)
@@ -509,5 +517,80 @@ def enroll_users_batch(
     return schemas.UserBatchEnrollResponse(
         created=[schemas.UserResponse.from_orm(m) for m in created_models],
         skipped_roll_nos=skipped_rolls,
+        temporary_passwords=temp_passwords or None,
     )
+
+
+@router.post("/users/{user_id}/approve", response_model=schemas.UserResponse)
+def approve_pending_user(
+    user_id: str,
+    db: Session = Depends(get_db),
+    actor: models.User = Depends(auth.require_any_permission(["canManageMembers", "canAssignPosts"])),
+):
+    """Approve a pending self-registered student account (activates as volunteer by default)."""
+    target = auth.find_user_by_identifier(db, user_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found.")
+    if target.status == "active":
+        return schemas.UserResponse.from_orm(target)
+    before_status = target.status
+    target.status = "active"
+    target.is_volunteer = True if target.role == "student" else target.is_volunteer
+    target.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(target)
+    auth.log_audit(
+        db=db,
+        actor=actor,
+        action="user_approved",
+        target_type="user",
+        target_id=target.id,
+        target_name=target.name,
+        before_state=before_status,
+        after_state="active",
+        details=f"Approved pending account for {target.name} ({target.email})",
+    )
+    try:
+        from routers.sync_router import broadcast_sync_event
+        broadcast_sync_event("USER_UPDATED", {"id": target.id, "status": "active"})
+    except Exception:
+        pass
+    return schemas.UserResponse.from_orm(target)
+
+
+@router.post("/users/{user_id}/reject", response_model=schemas.UserResponse)
+def reject_pending_user(
+    user_id: str,
+    db: Session = Depends(get_db),
+    actor: models.User = Depends(auth.require_any_permission(["canManageMembers", "canAssignPosts"])),
+):
+    """Reject a pending self-registered account (disables login and revokes tokens)."""
+    target = auth.find_user_by_identifier(db, user_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found.")
+    if target.role == "super_admin" or target.roll_no == "SA01":
+        raise HTTPException(status_code=403, detail="SuperAdmin account cannot be rejected.")
+    before_status = target.status
+    target.status = "disabled"
+    target.token_version = (target.token_version or 0) + 1
+    target.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(target)
+    auth.log_audit(
+        db=db,
+        actor=actor,
+        action="user_rejected",
+        target_type="user",
+        target_id=target.id,
+        target_name=target.name,
+        before_state=before_status,
+        after_state="disabled",
+        details=f"Rejected account for {target.name} ({target.email})",
+    )
+    try:
+        from routers.sync_router import broadcast_sync_event
+        broadcast_sync_event("USER_UPDATED", {"id": target.id, "status": "disabled"})
+    except Exception:
+        pass
+    return schemas.UserResponse.from_orm(target)
 

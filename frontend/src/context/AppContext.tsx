@@ -145,6 +145,7 @@ interface AppContextType {
   addNewStudentAndRegisterForEvent: (studentData: Omit<UserModel, 'uid'>, eventId: string) => UserModel;
   createEvent: (newEvent: Omit<EventModel, 'id' | 'registeredUserIds' | 'volunteerIds'>) => void;
   updateEventStatus: (eventId: string, newStatus: EventStatus) => { success: boolean; message: string };
+  returnEventToDraft: (eventId: string, reason: string) => Promise<{ success: boolean; message: string }>;
   cancelEvent: (eventId: string, cancellationReason: string) => { success: boolean; message: string };
   assignEventScanners: (eventId: string, scannerUserIds: string[]) => { success: boolean; message: string };
   updateEventVolunteerWork: (eventId: string, assignments: VolunteerAssignments, workDone?: WorkDoneStatus) => void;
@@ -191,6 +192,9 @@ interface AppContextType {
   updateStockItem: (id: string, updates: Partial<StockItem>) => void;
   deleteStockItem: (id: string) => void;
   requestBudgetChange: (teamName: string, requestedAmount: number, reason: string) => void;
+  checkBudgetRequest: (id: string) => Promise<boolean>;
+  approveBudgetRequest: (id: string) => Promise<boolean>;
+  rejectBudgetRequest: (id: string) => Promise<boolean>;
   uploadGalleryItem: (item: Omit<GalleryItem, 'id' | 'uploadedAt'>) => void;
   updateGalleryItem: (id: string, updates: Partial<GalleryItem>) => void;
   deleteGalleryItem: (id: string) => void;
@@ -203,6 +207,11 @@ interface AppContextType {
   updatePost: (id: string, updates: Partial<SocialPost>) => void;
   deletePost: (id: string) => void;
   markPostPublished: (id: string, postUrl?: string) => void;
+  submitPostForApproval: (id: string) => Promise<boolean>;
+  approvePost: (id: string) => Promise<boolean>;
+  rejectPost: (id: string, reason: string) => Promise<boolean>;
+  approvePendingUser: (userId: string) => Promise<boolean>;
+  rejectPendingUser: (userId: string) => Promise<boolean>;
   addCampaign: (campaign: Omit<CampaignPlan, 'id'>) => void;
   updateCampaignChecklist: (campaignId: string, itemKey: keyof CampaignChecklist, value: boolean) => void;
   addDailyNews: (item: Omit<DailyNewsItem, 'id'>) => void;
@@ -219,7 +228,7 @@ interface AppContextType {
     yearOfStudy?: string;
     isLead?: boolean;
     password?: string;
-  }) => Promise<UserModel & { syncedToDb?: boolean; queuedOffline?: boolean }>;
+  }) => Promise<UserModel & { syncedToDb?: boolean; queuedOffline?: boolean; temporaryPassword?: string }>;
   enrollScholarsBatch: (
     items: Array<{
       name: string;
@@ -684,6 +693,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const pendingSyncCountRef = useRef(pendingSyncCount);
   pendingSyncCountRef.current = pendingSyncCount;
+  const sseConnectedRef = useRef(false);
 
   const flushPendingOutbox = useCallback(async (notifyOnSuccess = true): Promise<number> => {
     if (typeof window === 'undefined') return 0;
@@ -746,6 +756,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               title: e.title,
               description: e.description || '',
               category: e.type || 'Academic',
+              eventType: e.event_scope === 'external' ? 'external' : 'internal',
               venue: e.venue || 'Campus Auditorium',
               startDate: e.date_time || new Date().toISOString(),
               endDate: e.date_time || new Date().toISOString(),
@@ -758,6 +769,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               geofenceEnabled: Boolean(e.geofence_enabled),
               geofenceRadiusMeters: e.geofence_radius_meters || 100,
               cancellationReason: e.cancellation_reason || undefined,
+              returnReason: e.return_reason || undefined,
               budget: Number(e.budget || 0),
               createdBy: e.created_by || 'SA01',
               attendanceCount: Number(e.attendance_count || 0),
@@ -939,12 +951,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (Array.isArray(liveBudget)) {
           setBudgetRequests(liveBudget.map((b: any): BudgetChangeRequest => ({
             id: b.id,
+            eventId: b.event_id || undefined,
             teamName: b.team_name,
             requestedAmount: Number(b.requested_amount || 0),
             currentAllocation: Number(b.current_allocation || 0),
             reason: b.reason,
             requestedBy: b.requested_by,
             requestedAt: b.created_at || new Date().toISOString(),
+            checkedBy: b.checked_by || undefined,
+            checkedAt: b.checked_at || undefined,
             status: b.status || 'pending',
           })));
         }
@@ -1092,6 +1107,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             publishedDate: p.published_at,
             hashtags: Array.isArray(p.tags) ? p.tags : (typeof p.tags === 'string' ? JSON.parse(p.tags) : []),
             authorName: p.author_name,
+            reviewedBy: p.reviewed_by || undefined,
+            reviewReason: p.review_reason || undefined,
             mediaUrl: p.image_url,
             createdAt: p.created_at || new Date().toISOString(),
           })));
@@ -1170,6 +1187,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const { type, data } = payload;
 
             if (type === 'SYNC_CONNECTED') {
+              sseConnectedRef.current = true;
               setSyncStatus('connected');
               setLastSyncedAt(new Date());
               if (pendingSyncCountRef.current > 0) {
@@ -1275,6 +1293,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           },
           () => {
             if (!isMounted) return;
+            sseConnectedRef.current = false;
             setSyncStatus('offline');
             if (reconnectTimeout) clearTimeout(reconnectTimeout);
             reconnectTimeout = setTimeout(connectSSE, 5000);
@@ -1283,6 +1302,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSyncStatus('connected');
       } catch {
         if (isMounted) {
+          sseConnectedRef.current = false;
           setSyncStatus('offline');
           reconnectTimeout = setTimeout(connectSSE, 6000);
         }
@@ -1293,6 +1313,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return () => {
       isMounted = false;
+      sseConnectedRef.current = false;
       if (reconnectTimeout) clearTimeout(reconnectTimeout);
       if (unsubscribe) unsubscribe();
     };
@@ -1340,9 +1361,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     pollSystemStatus();
     syncWithBackend();
 
-    // Fast foreground polling every 8s when authenticated and visible
+    // Adaptive foreground polling: 60s safety poll when SSE stream is healthy, 8s fallback when disconnected
+    let lastPollAt = Date.now();
     const pollInterval = setInterval(() => {
-      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return;
+      }
+      const requiredGapMs = sseConnectedRef.current ? 60000 : 8000;
+      if (Date.now() - lastPollAt >= requiredGapMs) {
+        lastPollAt = Date.now();
         pollSystemStatus();
         syncWithBackend();
       }
@@ -1642,6 +1669,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const serverEvent = await apiClient.createEvent({
         title: newEventData.title,
         type: newEventData.category,
+        event_scope: newEventData.eventType === 'external' ? 'external' : 'internal',
         date_time: resolvedDateTime,
         venue: newEventData.venue,
         description: newEventData.description,
@@ -1666,9 +1694,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateEvent = (eventId: string, updatedFields: Partial<EventModel>) => {
+    const previousEvent = events.find((ev) => ev.id === eventId);
     setEvents((prev) =>
       prev.map((ev) => (ev.id === eventId ? { ...ev, ...updatedFields } : ev))
     );
+
+    const payload: Record<string, any> = {};
+    if (updatedFields.title !== undefined) payload.title = updatedFields.title;
+    if (updatedFields.category !== undefined) payload.type = updatedFields.category;
+    if (updatedFields.eventType !== undefined) {
+      payload.event_scope = updatedFields.eventType === 'external' ? 'external' : 'internal';
+    }
+    if (updatedFields.startDate !== undefined) {
+      payload.date_time = updatedFields.startDate.includes('T')
+        ? updatedFields.startDate
+        : `${updatedFields.startDate}T10:00:00Z`;
+    }
+    if (updatedFields.venue !== undefined) payload.venue = updatedFields.venue;
+    if (updatedFields.description !== undefined) payload.description = updatedFields.description;
+    if (updatedFields.budget !== undefined) payload.budget = updatedFields.budget;
+    if (updatedFields.posterUrl !== undefined) payload.poster_url = updatedFields.posterUrl;
+    if (updatedFields.geofenceEnabled !== undefined) payload.geofence_enabled = updatedFields.geofenceEnabled;
+    if (updatedFields.geofenceRadiusMeters !== undefined) {
+      payload.geofence_radius_meters = updatedFields.geofenceRadiusMeters;
+    }
+
+    // Status transitions must go through updateEventStatus / returnEventToDraft / cancelEvent
+    if (Object.keys(payload).length > 0) {
+      apiClient.updateEvent(eventId, payload).catch((err: any) => {
+        if (previousEvent) {
+          setEvents((prev) => prev.map((ev) => (ev.id === eventId ? previousEvent : ev)));
+        }
+        showToast(err?.message || 'Failed to save event changes to server.', 'error');
+      });
+    }
   };
 
   const updateTaskStatus = (taskId: string, status: TaskStatus, proofUrl?: string, proofNote?: string) => {
@@ -1735,20 +1794,57 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const item = approvals.find((a) => a.id === id);
     if (!item) return;
 
-    // Defense in depth: Treasurer cannot approve a request they submitted
+    // Defense in depth: Separation of duties — only Coordinator (canApproveBudget, never super_admin/faculty) can approve budgets
     if (item.type === 'budget') {
       const normRole = normalizeRole(currentUser.role);
-      if (normRole !== 'faculty') {
-        showToast('Permission denied: Only Faculty can approve budget requests.', 'error');
+      const perms = getRolePermissions(currentUser.role);
+      if (normRole === 'super_admin' || !perms.canApproveBudget) {
+        showToast('Permission denied: Only Coordinator can approve budget requests.', 'error');
         return;
       }
       if (item.applicantId === currentUser.uid) {
         showToast('Protection Rule: You cannot approve your own budget request.', 'error');
         return;
       }
+      const matchedReq = budgetRequests.find((b) => b.id === item.id);
+      if (matchedReq && matchedReq.status !== 'checked') {
+        showToast('Budget request must be checked by Treasurer before approval.', 'error');
+        return;
+      }
 
-      // Persist budget approval in TiDB Cloud
-      apiClient.approveBudgetRequest(item.id).catch(() => {});
+      const token = apiClient.getToken();
+      if (token && !token.startsWith('geohub_jwt_mock_')) {
+        void apiClient.approveBudgetRequest(item.id)
+          .then(() => {
+            setApprovals((prev) =>
+              prev.map((it) =>
+                it.id === id
+                  ? { ...it, status: 'approved', reviewedAt: new Date().toISOString(), reviewedBy: currentUser.name }
+                  : it
+              )
+            );
+            setBudgetRequests((prev) =>
+              prev.map((b) => (b.id === id ? { ...b, status: 'approved' } : b))
+            );
+            addAuditLog({
+              actorId: currentUser.uid,
+              actorName: currentUser.name,
+              actorRole: currentUser.role,
+              action: 'budget_approval',
+              targetType: item.type,
+              targetId: item.id,
+              targetName: item.title,
+              beforeState: matchedReq?.status || 'checked',
+              afterState: 'approved',
+              details: `Approved ${item.type}: ${item.title} (${item.subtitle})`,
+            });
+            showToast('Budget request approved.', 'success');
+          })
+          .catch((err: any) => {
+            showToast(err?.message || 'Unable to approve budget request.', 'error');
+          });
+        return;
+      }
     }
 
     setApprovals((prev) =>
@@ -1779,6 +1875,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const rejectItem = (id: string, reason: string) => {
     const item = approvals.find((a) => a.id === id);
+    if (item?.type === 'budget') {
+      const token = apiClient.getToken();
+      if (token && !token.startsWith('geohub_jwt_mock_')) {
+        void apiClient.rejectBudgetRequest(id)
+          .then(() => {
+            setApprovals((prev) =>
+              prev.map((it) =>
+                it.id === id
+                  ? {
+                      ...it,
+                      status: 'rejected',
+                      rejectionReason: reason,
+                      reviewedAt: new Date().toISOString(),
+                      reviewedBy: currentUser.name,
+                    }
+                  : it
+              )
+            );
+            setBudgetRequests((prev) =>
+              prev.map((b) => (b.id === id ? { ...b, status: 'rejected' } : b))
+            );
+            addAuditLog({
+              actorId: currentUser.uid,
+              actorName: currentUser.name,
+              actorRole: currentUser.role,
+              action: 'budget_rejection',
+              targetType: item.type,
+              targetId: item.id,
+              targetName: item.title,
+              beforeState: 'pending',
+              afterState: 'rejected',
+              details: `Rejected ${item.type}. Reason: ${reason}`,
+            });
+            showToast('Budget request rejected.', 'info');
+          })
+          .catch((err: any) => {
+            showToast(err?.message || 'Unable to reject budget request.', 'error');
+          });
+        return;
+      }
+    }
+
     setApprovals((prev) =>
       prev.map((it) => {
         if (it.id !== id) return it;
@@ -2237,7 +2375,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       post: newStudent.post,
       department: newStudent.department || 'Geoinformatics Engineering',
       year_of_study: newStudent.yearOfStudy || '1st Year',
-      password: 'geohub',
     };
 
     try {
@@ -2299,7 +2436,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     yearOfStudy?: string;
     isLead?: boolean;
     password?: string;
-  }): Promise<UserModel & { syncedToDb?: boolean; queuedOffline?: boolean }> => {
+  }): Promise<UserModel & { syncedToDb?: boolean; queuedOffline?: boolean; temporaryPassword?: string }> => {
     const cleanName = data.name.trim();
     const rawSquad = (data.squad || 'General').trim();
     const cleanSquad =
@@ -2329,8 +2466,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : data.isLead
         ? `${cleanSquad} Lead`
         : `${cleanSquad} Associate`;
-    const defaultPassword =
-      data.password?.trim() || (scholarRole === 'faculty' ? 'GeoHub2026!' : 'geohub');
 
     const newScholar: UserModel = {
       uid: newUid,
@@ -2349,7 +2484,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: new Date().toISOString(),
     };
 
-    const apiPayload = {
+    const apiPayload: Record<string, any> = {
       name: cleanName,
       roll_no: cleanRollNo,
       email: cleanEmail,
@@ -2358,18 +2493,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       post: newScholar.post,
       department: newScholar.department,
       year_of_study: newScholar.yearOfStudy,
-      password: defaultPassword,
     };
+    if (data.password && data.password.trim()) {
+      apiPayload.password = data.password.trim();
+    }
 
     try {
       const res = await apiClient.enrollUser(apiPayload);
-      const committedUser: UserModel & { syncedToDb?: boolean } = {
+      const committedUser: UserModel & { syncedToDb?: boolean; temporaryPassword?: string } = {
         ...newScholar,
         uid: res?.id || newUid,
         rollNo: res?.roll_no || cleanRollNo,
         role: (res?.role || scholarRole) as UserRole,
         createdAt: res?.created_at || newScholar.createdAt,
         syncedToDb: true,
+        temporaryPassword: res?.temporary_password,
       };
 
       setUsers((prev) => [committedUser, ...prev.filter((u) => u.rollNo?.toUpperCase() !== cleanRollNo)]);
@@ -2434,7 +2572,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const apiItems = items.map((item) => {
       const cleanRoll = item.rollNo.trim().toUpperCase();
       const roleVal = (item.role || 'student') as UserRole;
-      return {
+      const itemPayload: Record<string, any> = {
         name: item.name.trim(),
         roll_no: cleanRoll,
         email: (item.email?.trim() || `${cleanRoll.toLowerCase()}@geohub.edu`).toLowerCase(),
@@ -2444,8 +2582,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         team_role: item.post || 'Member',
         department: item.department || 'Geoinformatics Engineering',
         year_of_study: item.yearOfStudy || '1st Year',
-        password: item.password || 'geohub',
       };
+      if (item.password && item.password.trim()) {
+        itemPayload.password = item.password.trim();
+      }
+      return itemPayload;
     });
 
     try {
@@ -3175,23 +3316,230 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const markPostPublished = (id: string, postUrl?: string) => {
-    setPosts((prev) =>
-      prev.map((p) =>
-        p.id === id
-          ? {
-              ...p,
-              status: 'Posted',
-              publishedDate: new Date().toISOString().split('T')[0],
-              postUrl: postUrl || p.postUrl || 'https://instagram.com/geohub_live',
-            }
-          : p
-      )
-    );
+    const target = posts.find((p) => p.id === id);
+    if (target && String(target.status).toLowerCase() !== 'approved') {
+      showToast('Post must be approved by Management Lead before publishing.', 'error');
+      return;
+    }
 
+    const publishedDate = new Date().toISOString().split('T')[0];
     apiClient.updatePost(id, {
       status: 'published',
-      published_at: new Date().toISOString().split('T')[0],
-    }).catch(() => {});
+      published_at: publishedDate,
+    }).then(() => {
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === id
+            ? {
+                ...p,
+                status: 'published',
+                publishedDate,
+                postUrl: postUrl || p.postUrl || 'https://instagram.com/geohub_live',
+              }
+            : p
+        )
+      );
+      showToast('Post marked as published.', 'success');
+    }).catch((err: any) => {
+      showToast(err?.message || 'Unable to publish post.', 'error');
+    });
+  };
+
+  const checkBudgetRequest = async (id: string): Promise<boolean> => {
+    const perms = getRolePermissions(currentUser.role);
+    if (normalizeRole(currentUser.role) === 'super_admin' || !perms.canCheckBudget) {
+      showToast('Permission denied: Only Treasurer can check budget requests.', 'error');
+      return false;
+    }
+    try {
+      const updated = await apiClient.checkBudgetRequest(id);
+      setBudgetRequests((prev) =>
+        prev.map((b) =>
+          b.id === id
+            ? {
+                ...b,
+                status: 'checked',
+                checkedBy: updated?.checked_by || currentUser.uid,
+                checkedAt: updated?.checked_at || new Date().toISOString(),
+              }
+            : b
+        )
+      );
+      showToast('Budget request checked and forwarded to Coordinator.', 'success');
+      return true;
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to check budget request.', 'error');
+      return false;
+    }
+  };
+
+  const approveBudgetRequest = async (id: string): Promise<boolean> => {
+    const perms = getRolePermissions(currentUser.role);
+    if (normalizeRole(currentUser.role) === 'super_admin' || !perms.canApproveBudget) {
+      showToast('Permission denied: Only Coordinator can approve budget requests.', 'error');
+      return false;
+    }
+    const target = budgetRequests.find((b) => b.id === id);
+    if (target && target.status !== 'checked') {
+      showToast('Budget request must be checked by Treasurer first.', 'error');
+      return false;
+    }
+    try {
+      await apiClient.approveBudgetRequest(id);
+      setBudgetRequests((prev) => prev.map((b) => (b.id === id ? { ...b, status: 'approved' } : b)));
+      setApprovals((prev) => prev.map((a) => (a.id === id ? { ...a, status: 'approved', reviewedBy: currentUser.name, reviewedAt: new Date().toISOString() } : a)));
+      showToast('Budget request approved.', 'success');
+      return true;
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to approve budget request.', 'error');
+      return false;
+    }
+  };
+
+  const rejectBudgetRequest = async (id: string): Promise<boolean> => {
+    const perms = getRolePermissions(currentUser.role);
+    if (normalizeRole(currentUser.role) === 'super_admin' || (!perms.canCheckBudget && !perms.canApproveBudget)) {
+      showToast('Permission denied: Only Treasurer or Coordinator can reject budget requests.', 'error');
+      return false;
+    }
+    try {
+      await apiClient.rejectBudgetRequest(id);
+      setBudgetRequests((prev) => prev.map((b) => (b.id === id ? { ...b, status: 'rejected' } : b)));
+      setApprovals((prev) => prev.map((a) => (a.id === id ? { ...a, status: 'rejected', reviewedBy: currentUser.name, reviewedAt: new Date().toISOString() } : a)));
+      showToast('Budget request rejected.', 'info');
+      return true;
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to reject budget request.', 'error');
+      return false;
+    }
+  };
+
+  const returnEventToDraft = async (
+    eventId: string,
+    reason: string
+  ): Promise<{ success: boolean; message: string }> => {
+    const cleanReason = reason.trim();
+    if (!cleanReason) {
+      showToast('A return reason is required.', 'error');
+      return { success: false, message: 'A return reason is required.' };
+    }
+    const perms = getRolePermissions(currentUser.role);
+    if (!perms.canApproveEvents) {
+      showToast('Permission denied: You cannot return events to draft.', 'error');
+      return { success: false, message: 'Permission denied.' };
+    }
+    try {
+      await apiClient.returnEventToDraft(eventId, cleanReason);
+      setEvents((prev) =>
+        prev.map((ev) =>
+          ev.id === eventId ? { ...ev, status: 'draft', returnReason: cleanReason } : ev
+        )
+      );
+      showToast('Event returned to draft with reason.', 'info');
+      return { success: true, message: 'Returned to draft.' };
+    } catch (err: any) {
+      const message = err?.message || 'Unable to return event to draft.';
+      showToast(message, 'error');
+      return { success: false, message };
+    }
+  };
+
+  const submitPostForApproval = async (id: string): Promise<boolean> => {
+    try {
+      await apiClient.submitPostForApproval(id);
+      setPosts((prev) =>
+        prev.map((p) => (p.id === id ? { ...p, status: 'pending_approval', reviewReason: undefined } : p))
+      );
+      showToast('Poster submitted for Management approval.', 'success');
+      return true;
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to submit poster for approval.', 'error');
+      return false;
+    }
+  };
+
+  const approvePost = async (id: string): Promise<boolean> => {
+    const perms = getRolePermissions(currentUser.role);
+    if (normalizeRole(currentUser.role) === 'super_admin' || !perms.canApprovePosters) {
+      showToast('Permission denied: Only Management Lead can approve posters.', 'error');
+      return false;
+    }
+    try {
+      const updated = await apiClient.approvePost(id);
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === id
+            ? { ...p, status: 'approved', reviewedBy: updated?.reviewed_by || currentUser.uid, reviewReason: undefined }
+            : p
+        )
+      );
+      showToast('Poster approved and ready to publish.', 'success');
+      return true;
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to approve poster.', 'error');
+      return false;
+    }
+  };
+
+  const rejectPost = async (id: string, reason: string): Promise<boolean> => {
+    const cleanReason = reason.trim();
+    if (!cleanReason) {
+      showToast('Please provide a reason for rejecting this poster.', 'error');
+      return false;
+    }
+    const perms = getRolePermissions(currentUser.role);
+    if (normalizeRole(currentUser.role) === 'super_admin' || !perms.canApprovePosters) {
+      showToast('Permission denied: Only Management Lead can reject posters.', 'error');
+      return false;
+    }
+    try {
+      const updated = await apiClient.rejectPost(id, cleanReason);
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === id
+            ? {
+                ...p,
+                status: 'rejected',
+                reviewedBy: updated?.reviewed_by || currentUser.uid,
+                reviewReason: updated?.review_reason || cleanReason,
+              }
+            : p
+        )
+      );
+      showToast('Poster rejected with feedback.', 'info');
+      return true;
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to reject poster.', 'error');
+      return false;
+    }
+  };
+
+  const approvePendingUser = async (userId: string): Promise<boolean> => {
+    try {
+      await apiClient.approvePendingUser(userId);
+      setUsers((prev) =>
+        prev.map((u) => (u.uid === userId ? { ...u, status: 'active', isVolunteer: true } : u))
+      );
+      showToast('Member approved and activated.', 'success');
+      return true;
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to approve member.', 'error');
+      return false;
+    }
+  };
+
+  const rejectPendingUser = async (userId: string): Promise<boolean> => {
+    try {
+      await apiClient.rejectPendingUser(userId);
+      setUsers((prev) =>
+        prev.map((u) => (u.uid === userId ? { ...u, status: 'disabled' } : u))
+      );
+      showToast('Pending member rejected.', 'info');
+      return true;
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to reject member.', 'error');
+      return false;
+    }
   };
 
   const addCampaign = (campaignData: Omit<CampaignPlan, 'id'>) => {
@@ -3360,6 +3708,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateStockItem,
         deleteStockItem,
         requestBudgetChange,
+        checkBudgetRequest,
+        approveBudgetRequest,
+        rejectBudgetRequest,
         uploadGalleryItem,
         updateGalleryItem,
         deleteGalleryItem,
@@ -3375,6 +3726,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updatePost,
         deletePost,
         markPostPublished,
+        submitPostForApproval,
+        approvePost,
+        rejectPost,
+        approvePendingUser,
+        rejectPendingUser,
         addCampaign,
         updateCampaignChecklist,
         addDailyNews,
@@ -3391,6 +3747,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setBudgetRequests,
         setAuditLogs,
         updateEventStatus,
+        returnEventToDraft,
         assignEventScanners,
         toast,
         showToast,

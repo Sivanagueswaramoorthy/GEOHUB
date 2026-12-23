@@ -35,7 +35,9 @@ export type PermissionFlag =
   | 'canAccessCommunity'
   | 'canAccessGallery'
   | 'canUploadGallery'
-  | 'canOverrideAttendance';
+  | 'canOverrideAttendance'
+  | 'canCheckBudget'
+  | 'canApprovePosters';
 
 export interface RolePermissions {
   canCreateEditEvents: boolean;
@@ -70,6 +72,8 @@ export interface RolePermissions {
   canAccessGallery: boolean;
   canUploadGallery: boolean;
   canOverrideAttendance: boolean;
+  canCheckBudget: boolean;
+  canApprovePosters: boolean;
 }
 
 /**
@@ -163,6 +167,8 @@ export const getRolePermissions = (role: UserRole | string): RolePermissions => 
       canAccessGallery: false,
       canUploadGallery: false,
       canOverrideAttendance: false,
+      canCheckBudget: false,
+      canApprovePosters: false,
     };
   }
 
@@ -199,6 +205,8 @@ export const getRolePermissions = (role: UserRole | string): RolePermissions => 
     canAccessGallery: !!matrixEntry.canAccessGallery,
     canUploadGallery: !!matrixEntry.canUploadGallery,
     canOverrideAttendance: !!matrixEntry.canOverrideAttendance,
+    canCheckBudget: !!matrixEntry.canCheckBudget,
+    canApprovePosters: !!matrixEntry.canApprovePosters,
   };
 };
 
@@ -384,8 +392,16 @@ export const hasPermission = (
 ): boolean => {
   if (!user) return false;
 
-  // Layer 0: SuperAdmin master bypass
+  // Separation of duties: SuperAdmin is system control only and cannot approve budgets/posters
   if (normalizeRole(user.role) === 'super_admin') {
+    if (
+      flag === 'canApproveBudget' ||
+      flag === 'canSubmitBudgetRequest' ||
+      flag === 'canCheckBudget' ||
+      flag === 'canApprovePosters'
+    ) {
+      return false;
+    }
     return true;
   }
 
@@ -1114,7 +1130,12 @@ export const can = (
   action: 'approve' | 'grant'
 ): boolean => {
   if (!role) return false;
-  if (role.toLowerCase().trim() === 'super_admin') return true;
+  if (role.toLowerCase().trim() === 'super_admin') {
+    if (action === 'approve' && (moduleId === 'treasury' || moduleId === 'campaign_post')) {
+      return false;
+    }
+    return true;
+  }
   const hubRole = normalizeHubRole(role);
 
   if (action === 'approve') {
@@ -1393,6 +1414,7 @@ export const canApproveBudgetRequest = (
   if (hubRole === 'treasurer') return false;
   if (actor.uid && request.requesterId && actor.uid === request.requesterId) return false;
   if (actor.email && request.requesterEmail && actor.email === request.requesterEmail) return false;
+  if (normalizeRole(actor.role) === 'super_admin') return false;
 
   return can(actor.role, 'treasury', 'approve');
 };

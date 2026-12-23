@@ -32,10 +32,12 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import kotlin.concurrent.thread
 
 class AndroidNetworkBridge(private val context: Context, private val webView: WebView? = null) {
@@ -109,8 +111,25 @@ class AndroidNetworkBridge(private val context: Context, private val webView: We
         }
     }
 
+    private fun computeSha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { fis ->
+            val buf = ByteArray(8192)
+            var read: Int
+            while (fis.read(buf).also { read = it } != -1) {
+                digest.update(buf, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02X".format(it) }
+    }
+
     @JavascriptInterface
     fun downloadAndInstallApk(apkUrl: String) {
+        downloadAndInstallApkVerified(apkUrl, "")
+    }
+
+    @JavascriptInterface
+    fun downloadAndInstallApkVerified(apkUrl: String, expectedSha256: String) {
         thread(start = true) {
             val cdnFallbackUrl = "https://raw.githubusercontent.com/Sivanagueswaramoorthy/GEOHUB/master/geohub-app.apk"
             val initialUrl = if (apkUrl.startsWith("http://") || apkUrl.startsWith("https://")) {
@@ -186,6 +205,18 @@ class AndroidNetworkBridge(private val context: Context, private val webView: We
                         Log.w("GeoHubOTA", "Downloaded file too small (${apkFile.length()} bytes), trying fallback...")
                         apkFile.delete()
                         continue
+                    }
+
+                    val expected = expectedSha256.trim().uppercase()
+                    if (expected.isNotEmpty()) {
+                        val actual = computeSha256(apkFile)
+                        if (actual != expected) {
+                            Log.e("GeoHubOTA", "SHA-256 mismatch! expected=$expected actual=$actual")
+                            apkFile.delete()
+                            postProgressToWeb(-1, "Update aborted: package checksum verification failed.")
+                            return@thread
+                        }
+                        Log.d("GeoHubOTA", "SHA-256 checksum verified: $actual")
                     }
 
                     postProgressToWeb(98, "Preparing package installer...")
@@ -288,14 +319,20 @@ class MainActivity : AppCompatActivity() {
                 loadWithOverviewMode = true
                 cacheMode = WebSettings.LOAD_DEFAULT
                 mediaPlaybackRequiresUserGesture = false
-                mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 userAgentString = "GeoHubMobileApp/2.0 (Android; Mobile)"
             }
 
             webChromeClient = object : WebChromeClient() {
                 override fun onPermissionRequest(request: PermissionRequest?) {
-                    // Grant Camera permission for web QR scanner
-                    request?.grant(request.resources)
+                    // Grant camera/audio permissions only to the bundled local app origin
+                    val originHost = request?.origin?.host
+                    if (originHost == "appassets.androidplatform.net") {
+                        request.grant(request.resources)
+                    } else {
+                        Log.w("GeoHubWeb", "Denied WebView permission request from untrusted origin: ${request?.origin}")
+                        request?.deny()
+                    }
                 }
 
                 override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {

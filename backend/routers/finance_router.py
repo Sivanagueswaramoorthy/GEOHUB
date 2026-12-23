@@ -34,6 +34,7 @@ def submit_budget_request(
 ):
     """Treasurer submits budget request."""
     budget_req = models.BudgetRequest(
+        event_id=req.event_id,
         team_name=req.team_name,
         requested_amount=req.requested_amount,
         current_allocation=req.current_allocation or 0.0,
@@ -67,24 +68,71 @@ def submit_budget_request(
 
     return budget_req
 
+@router.post("/budget-requests/{request_id}/check", response_model=schemas.BudgetResponse)
+def check_budget_request(
+    request_id: str,
+    db: Session = Depends(get_db),
+    treasurer: models.User = Depends(auth.require_permission("canCheckBudget"))
+):
+    """Treasurer verification step before final approval (pending -> checked)."""
+    budget_req = db.query(models.BudgetRequest).filter(models.BudgetRequest.id == request_id).first()
+    if not budget_req:
+        raise HTTPException(status_code=404, detail="Budget request not found.")
+    if (budget_req.status or "").lower() != "pending":
+        raise HTTPException(status_code=400, detail=f"Only pending requests can be checked (current status: {budget_req.status}).")
+
+    budget_req.status = "checked"
+    budget_req.checked_by = treasurer.id
+    budget_req.checked_at = datetime.utcnow()
+    db.commit()
+    db.refresh(budget_req)
+
+    auth.log_audit(
+        db=db,
+        actor=treasurer,
+        action="budget_checked",
+        target_type="budget",
+        target_id=budget_req.id,
+        target_name=budget_req.team_name,
+        before_state="pending",
+        after_state="checked",
+        details=f"Treasurer verified budget request of ₹{budget_req.requested_amount:.2f} for {budget_req.team_name}"
+    )
+
+    try:
+        from routers.sync_router import broadcast_sync_event
+        broadcast_sync_event("BUDGET_REQUEST_CHECKED", {
+            "id": budget_req.id,
+            "team_name": budget_req.team_name,
+            "amount": budget_req.requested_amount,
+        })
+    except Exception:
+        pass
+
+    return budget_req
+
+
 @router.post("/budget-requests/{request_id}/approve", response_model=schemas.BudgetResponse)
 def approve_budget_request(
     request_id: str,
     db: Session = Depends(get_db),
     faculty: models.User = Depends(auth.require_permission("canApproveBudget"))
 ):
-    """Faculty ONLY can approve budget.
-    Defense in depth: Treasurer cannot approve a request they submitted (and the flag is removed anyway).
-    """
+    """Final budget approval (requires Treasurer check first; explicitly blocked for super_admin and self-requests)."""
     budget_req = db.query(models.BudgetRequest).filter(models.BudgetRequest.id == request_id).first()
     if not budget_req:
         raise HTTPException(status_code=404, detail="Budget request not found.")
 
-    # Defense in depth: Cannot approve self-submitted request unless super_admin
-    if budget_req.requested_by == faculty.id and auth.normalize_role(faculty.role) != "super_admin":
+    if budget_req.requested_by == faculty.id:
         raise HTTPException(
             status_code=400,
             detail="Protection Rule: Cannot approve your own budget request."
+        )
+
+    if (budget_req.status or "").lower() != "checked":
+        raise HTTPException(
+            status_code=400,
+            detail="Workflow Rule: Budget request must be checked by the Treasurer before final approval."
         )
 
     budget_req.status = "approved"
@@ -155,7 +203,7 @@ def reject_budget_request(
 @router.get("/expenses", response_model=List[schemas.ExpenseResponse])
 def get_expenses(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_active_user)
+    current_user: models.User = Depends(auth.require_permission("canAccessFinance"))
 ):
     """Retrieve all approved official chapter expenses from the financial ledger."""
     return db.query(models.Expense).order_by(models.Expense.date.desc()).all()
@@ -164,7 +212,7 @@ def get_expenses(
 def create_expense(
     exp_in: schemas.ExpenseCreate,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_active_user)
+    current_user: models.User = Depends(auth.require_permission("canManageExpenses"))
 ):
     """Log an expense transaction in the chapter ledger with audit logging."""
     new_exp = models.Expense(
@@ -208,7 +256,7 @@ def update_expense(
     expense_id: str,
     exp_in: schemas.ExpenseUpdate,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_active_user)
+    current_user: models.User = Depends(auth.require_permission("canManageExpenses"))
 ):
     exp = db.query(models.Expense).filter(models.Expense.id == expense_id).first()
     if not exp:
@@ -248,7 +296,7 @@ def update_expense(
 def delete_expense(
     expense_id: str,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_active_user)
+    current_user: models.User = Depends(auth.require_permission("canManageExpenses"))
 ):
     exp = db.query(models.Expense).filter(models.Expense.id == expense_id).first()
     if not exp:
@@ -275,6 +323,14 @@ def delete_budget_request(
     if not req:
         raise HTTPException(status_code=404, detail="Budget request not found.")
 
+    is_approver = auth.has_permission(current_user, "canApproveBudget")
+    is_owner_pending = req.requested_by == current_user.id and (req.status or "").lower() == "pending"
+    if not is_approver and not is_owner_pending:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Permission denied: Only budget approvers or the requester (while pending) can delete this request."
+        )
+
     db.delete(req)
     db.commit()
 
@@ -298,7 +354,7 @@ def get_stock_items(
 def create_stock_item(
     item_in: schemas.StockItemCreate,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_active_user)
+    current_user: models.User = Depends(auth.require_any_permission(["canManageExpenses", "canManageSquads"]))
 ):
     stock_item = models.StockItem(
         name=item_in.name,
@@ -332,7 +388,7 @@ def update_stock_item(
     item_id: str,
     item_in: schemas.StockItemUpdate,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_active_user)
+    current_user: models.User = Depends(auth.require_any_permission(["canManageExpenses", "canManageSquads"]))
 ):
     stock_item = db.query(models.StockItem).filter(models.StockItem.id == item_id).first()
     if not stock_item:
@@ -376,7 +432,7 @@ def update_stock_item(
 def delete_stock_item(
     item_id: str,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_active_user)
+    current_user: models.User = Depends(auth.require_any_permission(["canManageExpenses", "canManageSquads"]))
 ):
     stock_item = db.query(models.StockItem).filter(models.StockItem.id == item_id).first()
     if not stock_item:

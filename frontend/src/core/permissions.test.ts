@@ -69,7 +69,9 @@ describe('RBAC Hardened Permissions Matrix & Security Suite', () => {
       const perms = getRolePermissions('super_admin');
       expect(perms.canApproveEvents).toBe(true);
       expect(perms.canArchiveEvents).toBe(true);
-      expect(perms.canApproveBudget).toBe(true);
+      // Separation of duties: SuperAdmin is system control only (cannot approve budgets/posters)
+      expect(perms.canApproveBudget).toBe(false);
+      expect(perms.canApprovePosters).toBe(false);
     });
 
     it('normalizes admin to coordinator', () => {
@@ -168,7 +170,7 @@ describe('RBAC Hardened Permissions Matrix & Security Suite', () => {
       expect(treasurerPerms.canApproveBudget).toBe(false);
       expect(treasurerPerms.canSubmitBudgetRequest).toBe(true);
       expect(treasurerPerms.canManageExpenses).toBe(true);
-      expect(facultyPerms.canApproveBudget).toBe(true);
+      expect(facultyPerms.canApproveBudget).toBe(false);
       expect(coordPerms.canApproveBudget).toBe(true);
     });
 
